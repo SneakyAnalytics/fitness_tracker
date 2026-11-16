@@ -1,16 +1,18 @@
-.ex-carousel { display: grid; gap: .5rem; min-width: 0; }
-.ex-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-radius: 14px; background: rgba(255,255,255,.06); scrollbar-width: none; }
+.ex-carousel { display: flex; flex-direction: column; gap: .3rem; min-width: 0; min-height: 0; }
+.ex-carousel.has-photos { flex: 1 1 0; }                      /* the photo takes whatever height is left */
+.ex-stage { position: relative; flex: 1 1 0; min-height: 90px; max-height: 340px; border-radius: 14px; overflow: hidden; background: #fff; }
+.ex-track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .ex-track::-webkit-scrollbar { display: none; }
-.ex-track img { flex: 0 0 100%; width: 100%; max-height: 300px; object-fit: contain; scroll-snap-align: center; background: #fff; }
-.ex-controls { display: flex; align-items: center; justify-content: center; gap: .75rem; }
-.ex-controls button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
-.ex-controls button:disabled { opacity: .3; }
-.ex-dots { display: inline-flex; gap: .4rem; }
-.ex-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.3); }
-.ex-dots i.on { background: #3fd0e0; }
-.ex-caption { margin: 0; font-size: .82rem; color: rgba(232,241,238,.7); }
-.ex-steps-toggle { justify-self: start; display: inline-flex; align-items: center; gap: .3rem; background: none; border: 0; color: #8be3ee; font: inherit; padding: .3rem 0; cursor: pointer; }
-.ex-steps-toggle svg { transition: transform .2s; transform: rotate(-90deg); }
-.ex-steps-toggle svg.open { transform: none; }
-.ex-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; color: rgba(232,241,238,.85); font-size: .92rem; }
-.ex-link { color: #8be3ee; display: inline-flex; align-items: center; gap: .3rem; font-size: .9rem; justify-self: start; }
+.ex-track img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: contain; scroll-snap-align: center; }
+.ex-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(14,29,44,.55); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.ex-arrow.left { left: .4rem; }
+.ex-arrow.right { right: .4rem; }
+.ex-arrow:disabled { opacity: 0; pointer-events: none; }
+.ex-dots { position: absolute; bottom: .4rem; left: 50%; transform: translateX(-50%); display: inline-flex; gap: .35rem; padding: .2rem .4rem; border-radius: 99px; background: rgba(14,29,44,.45); }
+.ex-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.45); }
+.ex-dots i.on { background: #fff; }
+.ex-steps { margin: 0; padding: .6rem .8rem .6rem 1.8rem; height: 100%; overflow-y: auto; box-sizing: border-box; display: grid; gap: .35rem; align-content: start; color: #0e1d2c; font-size: .9rem; }
+.ex-meta { display: flex; align-items: center; gap: .75rem; font-size: .8rem; color: rgba(232,241,238,.7); min-height: 28px; }
+.ex-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-toggle { background: none; border: 1px solid rgba(255,255,255,.3); border-radius: 99px; color: #8be3ee; font: inherit; padding: .15rem .7rem; cursor: pointer; }
+.ex-link { color: #8be3ee; display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; margin-left: auto; }

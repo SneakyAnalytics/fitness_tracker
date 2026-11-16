@@ -8,7 +8,7 @@ import { clock, cuesFor, describeSession, expandSets, holdSteps, logEntry, restS
 import { movementTiming } from "../lib/workouts";
 import { describeSet, prescription } from "./ExerciseDetail";
 import ExerciseCarousel from "./ExerciseCarousel";
-import HoldTimer from "./HoldTimer";
+import { HoldReadout, useHoldTimer } from "./HoldTimer";
 import "./GymMode.css";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,6 +53,8 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
   const lastSession = last[exercise.name];
   const suggestion = suggestWeight(lastSession, targetRepsTop(sets[0]));
   const leftSec = rest ? Math.max(0, Math.ceil((rest.endsAt - now) / 1000)) : 0;
+  const steps = timing ? holdSteps(exercise, timing) : [];
+  const holdTimer = useHoldTimer(steps, exercise.id, (n) => setDone((d) => ({ ...d, [idx]: setsAfter(n, timing) })));
 
   // Value shown in a set's box: what was typed, else the previous set's weight (or the suggestion), else the rep target.
   const valueOf = (ex, exIdx, i, field) => {
@@ -192,14 +194,25 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
   const last_ = idx === exercises.length - 1;
   const allSetsDone = completed >= sets.length;
   const cues = cuesFor(exercise, completed);
+  const showSets = !timing || sets.length > 1;
+
+  // One main action, always in the same place (bottom bar): tick the set, start/pause the hold, skip the rest, or move on.
+  const primary = rest
+    ? { label: "Skip rest", icon: SkipForward, run: () => setRest(null) }
+    : timing && !allSetsDone && holdTimer.primary
+      ? holdTimer.primary
+      : !allSetsDone
+        ? { label: `Set ${completed + 1} done`, icon: Check, run: setDoneTap }
+        : { label: last_ ? "Finish workout" : "Next exercise", icon: ArrowRight, run: () => go(idx + 1) };
+  const PrimaryIcon = primary.icon;
 
   return (
     <div className="gym" role="dialog" aria-modal="true" aria-label={`Gym mode: ${title}`}>
       <header className="gym-top">
-        <button className="gym-icon" onClick={close} aria-label="Close gym mode"><X size={26} /></button>
+        <button className="gym-icon" onClick={close} aria-label="Close gym mode"><X size={22} /></button>
         <div className="gym-heading">
           <strong>{title}</strong>
-          <span>Exercise {idx + 1} of {exercises.length}</span>
+          <span>Exercise {idx + 1} of {exercises.length}{exercise.section ? ` · ${exercise.section}` : ""}</span>
         </div>
       </header>
       <div className="gym-progress" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
@@ -208,73 +221,75 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
 
       <main className="gym-body">
         {failedBanner}
-        {exercise.section && <span className="gym-section">{exercise.section}</span>}
-        <h2 className="gym-name">{exercise.name}</h2>
-        {summary && <p className="gym-rx">{summary}</p>}
+        <div className="gym-titleblock">
+          <h2 className="gym-name">{exercise.name}</h2>
+          {summary && <p className="gym-rx">{summary}</p>}
+        </div>
 
-        {!timing && <div className="gym-last">
-          {lastSession ? (
-            <>
-              <span>Last time ({lastSession.date.slice(5)}): <strong>{describeSession(lastSession)}</strong></span>
-              {suggestion && <span className={`gym-suggest ${suggestion.change}`}>Try {suggestion.weight} lb: {suggestion.reason}.</span>}
-            </>
-          ) : <span>No lifts logged for this movement yet. What you enter here is what the coach will build on.</span>}
-        </div>}
-
-        <ol className="gym-sets" aria-label="Sets">
-          {sets.map((s, i) => (
-            <li key={i} className={i < completed ? "done" : i === completed ? "current" : ""}>
-              <span className="gym-set-n">{i < completed ? <Check size={16} /> : i + 1}</span>
-              <span className="gym-set-text">{describeSet(s) || "Set"}</span>
-              {!timing && (
-                <>
-                  <input className="gym-num" inputMode="decimal" aria-label={`Set ${i + 1} weight in pounds`} placeholder="lb"
-                         value={valueOf(exercise, idx, i, "weight")} onChange={(e) => edit(i, "weight", e.target.value)} />
-                  <span className="gym-x">×</span>
-                  <input className="gym-num" inputMode="numeric" aria-label={`Set ${i + 1} reps`} placeholder="reps"
-                         value={valueOf(exercise, idx, i, "reps")} onChange={(e) => edit(i, "reps", e.target.value)} />
-                </>
-              )}
-            </li>
-          ))}
-        </ol>
-
-        {timing && !allSetsDone && (
-          <HoldTimer key={exercise.id} steps={holdSteps(exercise, timing)}
-                     onStep={(n) => setDone((d) => ({ ...d, [idx]: setsAfter(n, timing) }))} />
-        )}
-
-        {rest ? (
-          <div className="gym-rest" aria-live="polite">
-            <span className="gym-rest-label">Rest</span>
-            <span className="gym-rest-time">{clock(leftSec)}</span>
-            <div className="gym-rest-bar"><span style={{ width: `${(leftSec / rest.total) * 100}%` }} /></div>
-            <div className="gym-rest-actions">
-              <button onClick={() => setRest((r) => ({ ...r, endsAt: r.endsAt + 15000, total: r.total + 15 }))}><Plus size={16} /> 15 s</button>
-              <button onClick={() => setRest(null)}><SkipForward size={16} /> Skip rest</button>
-            </div>
-          </div>
-        ) : !allSetsDone ? (
-          timing ? <button className="gym-skip-hold" onClick={() => setDone((d) => ({ ...d, [idx]: sets.length }))}>Mark as done without the timer</button>
-                 : <button className="gym-big" onClick={setDoneTap}>Set {completed + 1} done</button>
-        ) : (
-          <button className="gym-big" onClick={() => go(idx + 1)}>{last_ ? "Finish workout" : "Next exercise"} <ArrowRight size={22} /></button>
-        )}
+        <ExerciseCarousel name={exercise.name} />
 
         {(cues.length > 0 || exercise.description) && (
           <section className="gym-cues" aria-label="Cues">
-            <h3>{cues.length > 0 ? `Cues${sets.length > 1 ? ` for set ${Math.min(completed + 1, sets.length)}` : ""}` : "About"}</h3>
+            <h3>{cues.length > 0 ? `Cues${sets.length > 1 ? ` · set ${Math.min(completed + 1, sets.length)}` : ""}` : "About"}</h3>
             {exercise.description && <p>{exercise.description}</p>}
             {cues.length > 0 && <ul>{cues.map((c, i) => <li key={i}>{c}</li>)}</ul>}
           </section>
         )}
 
-        <ExerciseCarousel name={exercise.name} />
+        {!timing && (
+          <div className="gym-last">
+            {lastSession ? (
+              <>
+                <span>Last ({lastSession.date.slice(5)}): <strong>{describeSession(lastSession)}</strong></span>
+                {suggestion && <span className={`gym-suggest ${suggestion.change}`}>Try {suggestion.weight} lb: {suggestion.reason}.</span>}
+              </>
+            ) : <span>No lifts logged for this movement yet.</span>}
+          </div>
+        )}
+
+        {showSets && (
+          <ol className="gym-sets" aria-label="Sets">
+            {sets.map((s, i) => (
+              <li key={i} className={i < completed ? "done" : i === completed ? "current" : ""}>
+                <span className="gym-set-n">{i < completed ? <Check size={14} /> : i + 1}</span>
+                <span className="gym-set-text">{describeSet(s) || "Set"}</span>
+                {!timing && (
+                  <>
+                    <input className="gym-num" inputMode="decimal" aria-label={`Set ${i + 1} weight in pounds`} placeholder="lb"
+                           value={valueOf(exercise, idx, i, "weight")} onChange={(e) => edit(i, "weight", e.target.value)} />
+                    <span className="gym-x">×</span>
+                    <input className="gym-num" inputMode="numeric" aria-label={`Set ${i + 1} reps`} placeholder="reps"
+                           value={valueOf(exercise, idx, i, "reps")} onChange={(e) => edit(i, "reps", e.target.value)} />
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {rest ? (
+          <div className="gym-rest" aria-live="polite">
+            <div className="gym-rest-head">
+              <span className="gym-rest-label">Rest</span>
+              <span className="gym-rest-time">{clock(leftSec)}</span>
+              <button onClick={() => setRest((r) => ({ ...r, endsAt: r.endsAt + 15000, total: r.total + 15 }))}><Plus size={14} /> 15 s</button>
+            </div>
+            <div className="gym-rest-bar"><span style={{ width: `${(leftSec / rest.total) * 100}%` }} /></div>
+          </div>
+        ) : timing && !allSetsDone ? (
+          <div className="gym-hold">
+            <HoldReadout timer={holdTimer} steps={steps} />
+            {holdTimer.phase === "idle" && (
+              <button className="gym-skip-hold" onClick={() => setDone((d) => ({ ...d, [idx]: sets.length }))}>Already did it: mark done</button>
+            )}
+          </div>
+        ) : null}
       </main>
 
       <footer className="gym-nav">
-        <button className="gym-nav-btn" disabled={idx === 0} onClick={() => go(idx - 1)}><ArrowLeft size={18} /> Back</button>
-        {!allSetsDone && !last_ && <button className="gym-nav-btn" onClick={() => go(idx + 1)}>Skip <ArrowRight size={18} /></button>}
+        <button className="gym-nav-btn" disabled={idx === 0} onClick={() => go(idx - 1)} aria-label="Previous exercise"><ArrowLeft size={20} /></button>
+        <button className="gym-primary" onClick={primary.run}><PrimaryIcon size={22} /> {primary.label}</button>
+        <button className="gym-nav-btn" disabled={allSetsDone || last_} onClick={() => go(idx + 1)} aria-label="Skip this exercise"><ArrowRight size={20} /></button>
       </footer>
     </div>
   );
