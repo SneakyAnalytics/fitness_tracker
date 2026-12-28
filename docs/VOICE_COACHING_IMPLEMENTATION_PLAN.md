@@ -14,7 +14,8 @@ Checked against `main`. Resolve these before the phase that needs them.
   for production and for phone testing of dev builds.
 - **There is no authentication (§10).** The API has no auth middleware and allows all CORS origins; the private network is the
   only access control. Treat per-user limits as app-wide limits and do not expose these routes publicly.
-- **No OpenAI key is configured (Phase 1).** Either add one or implement the transcription adapter with Gemini, which is.
+- **Speech services are Google.** Transcription was changed from OpenAI to Google (§5.1): the key is already configured and
+  it keeps one bill. Usage and cost are shown in the chat (§12.1).
 - **A second chat surface exists.** "Ask coach" on a calendar day (`/coach/ask`, `AskCoach.jsx`) is not covered here. Decide
   whether it gets voice too.
 - **Migration numbers:** use the next free one; [coach voice touchpoints](COACH_VOICE_TOUCHPOINTS_PLAN.md) also adds one.
@@ -32,7 +33,7 @@ The existing coaching system remains authoritative. Claude/Gemini selections, pr
 **The live voice provider is an audio interaction layer, not a replacement coach.** It must not independently prescribe training, alter a plan, decide readiness, or save a plan. Every substantive athlete turn must be submitted to the existing backend coaching workflow. The canonical answer and plan remain in the existing coaching session.
 
 Provider direction:
-- Hybrid transcription: OpenAI `gpt-transcribe` initially, behind a provider interface.
+- Hybrid transcription: Google `gemini-transcribe-1`, behind a provider interface.
 - Hybrid speech output: browser `SpeechSynthesis` initially; no server-side TTS dependency for MVP.
 - Immersive voice proof of concept: Google Gemini Live Interactions API, starting with `gemini-live-1` (not a commitment to a permanent vendor).
 - Keep the live provider replaceable. Do not couple coach session/business logic to Google's SDK or wire protocol.
@@ -171,7 +172,8 @@ Response:
 {
   "transcript": "athlete's recognized words",
   "duration_seconds": 18.4,
-  "provider": "openai",
+  "provider": "google",
+  "usage": { "input_tokens": 460, "output_tokens": 54, "cost_usd": 0.001 },
   "status": "ready"
 }
 ```
@@ -187,7 +189,7 @@ Upload controls:
 - never log audio bytes or secrets;
 - return useful, non-sensitive errors for unsupported format, empty audio, timeout and provider failure.
 
-Initial transcription provider: OpenAI `gpt-transcribe`. Use the current official model/API configuration at implementation time; do not use deprecated transcription model names. The repository already includes `python-multipart`. Add the OpenAI Python SDK only if it is not already available in the deployment environment; pin a compatible version rather than adding an unbounded dependency.
+Transcription provider: Google `gemini-transcribe-1` with the existing Gemini key ([model page](https://ai.google.dev/gemini-api/docs/models/gemini-transcribe-1), about $0.0032 per minute as of 2026-12-27). Pass cycling terms and the week's workout names as its custom vocabulary. Verify the model and SDK support at implementation time. The repository already includes `python-multipart` and `google-genai` (raise the version floor if needed, and pin it).
 
 ### 5.2 Create immersive voice session
 
@@ -354,7 +356,8 @@ Use the repository's ordered migration pattern in `schema_migrations.py`; do not
 
 Before implementing routes, inspect the app's auth middleware and deployment topology. Apply the same identity/ownership guarantees to all new routes.
 
-- Permanent OpenAI/Google keys stay server-side in environment/secret management.
+- Permanent Google keys stay server-side in environment/secret management.
+- Use a paid-tier Gemini key: Google states that free-tier data is used to improve its products and paid-tier data is not.
 - Only short-lived, scoped browser credentials may leave the server.
 - Verify the authenticated user owns/has access to the canonical coaching session and week.
 - Validate model names against allowlists; never trust a browser-supplied phase, provider session ID or owner ID.
@@ -376,7 +379,6 @@ Current repo already includes:
 - Anthropic and Google model SDKs.
 
 Potential additions:
-- OpenAI Python SDK for hybrid transcription only, if absent in the actual deployment lock/environment.
 - Current supported Google Gen AI SDK version for server-created Live interactions/token flow.
 - Browser-side `@google/genai` only if the selected official WebRTC example/SDK requires it. Prefer browser-native WebRTC plus a thin adapter if that is the current supported integration.
 
@@ -386,12 +388,12 @@ Do not add a large audio-processing framework unless a concrete browser/provider
 
 Use provider token usage, not connected wall-clock time alone, wherever the selected API bills by tokens. Record input audio tokens, output audio tokens, text/reasoning tokens and any session-time meter separately. Include the provider pricing version/date in cost estimates because prices and model identifiers change.
 
-For the current Gemini Live 1 pricing model, Google documents audio input at $3 per million tokens and audio output at $12 per million tokens; its Live API audio conversion is approximately 25 tokens/second. That implies about $0.0045 per minute of athlete audio and $0.018 per minute of generated coach audio, before text/reasoning tokens and any context/reprocessing effects. Confirm the exact meter for the selected Live API/model before launch.
+For the current Gemini Live 1 pricing model, Google documents audio input at $3 per million tokens and audio output at $12 per million tokens; its Live API audio conversion is approximately 25 tokens/second. Google lists that as about $0.005 per minute of athlete audio and $0.018 per minute of generated coach audio, before text/reasoning tokens and any context/reprocessing effects. Confirm the exact meter for the selected Live API/model before launch.
 
 Illustrative baseline (15 minutes total session/week, half athlete audio and half coach audio, 4.33 weeks/month):
-- Athlete audio: 32.5 minutes/month × $0.0045 ≈ $0.15.
+- Athlete audio: 32.5 minutes/month × $0.005 ≈ $0.16.
 - Coach audio: 32.5 minutes/month × $0.018 ≈ $0.59.
-- Approximate audio subtotal: **$0.73/month**.
+- Approximate audio subtotal: **$0.75/month**.
 This is a planning estimate, not a guaranteed invoice. It excludes the existing Claude/Gemini coaching calls, transcription, text/reasoning tokens, taxes and any session-level meter. Recalculate from actual provider usage events before enabling the feature for multiple users.
 
 Cost-control requirements:
@@ -404,6 +406,21 @@ Cost-control requirements:
 - alert on unexpected spend or usage spikes.
 
 The hybrid path should be the economical default: one short transcription call plus browser speech synthesis. The immersive mode is opt-in.
+
+### 12.1 Usage and cost shown in the chat
+
+Required by the athlete. It covers text chat too, so build it in Phase 0.
+
+- Under each coach reply: input and output tokens and estimated cost in dollars.
+- In the chat header: the running total for the week's session and for the current month.
+- Voice turns add transcription and live audio usage to the same line.
+- "Ask coach" (`/coach/ask`) shows the same.
+- Store usage with each turn in the database, so totals survive reloads and API restarts.
+- Include every model call made for the turn (tool rounds, retries, continuations) and cached-token pricing.
+- Label figures as estimates. If a model's price is unknown, show tokens and "cost unknown", not $0.00.
+
+Today only a rounded "Session cost so far" notice exists. It is held in memory, shows no tokens, and "Ask coach" shows nothing.
+Some Gemini models are also priced at zero in `ai_coach_config.py`; check those against current pricing.
 
 ## 13. Observability
 
@@ -467,11 +484,12 @@ There must be one conversation, one phase state machine and one plan throughout.
 3. Add turn IDs, durable turn status, idempotency and per-session serialization.
 4. Persist accepted user messages before model execution and persist assistant result before reporting completion.
 5. Add focused backend tests and run the existing suite.
+6. Store and show per-turn tokens and cost (§12.1).
 
-**Exit:** current text chat still behaves identically; retries/disconnects cannot silently duplicate or lose turns.
+**Exit:** current text chat still behaves identically apart from the usage display; retries/disconnects cannot silently duplicate or lose turns.
 
 ### Phase 1 — Hybrid voice input
-1. Add transcription adapter and OpenAI `gpt-transcribe` implementation.
+1. Add transcription adapter and Google `gemini-transcribe-1` implementation.
 2. Add guarded multipart transcription route.
 3. Add recorder and transcript review UI.
 4. Send the athlete-confirmed transcript through the shared coaching-turn service.
