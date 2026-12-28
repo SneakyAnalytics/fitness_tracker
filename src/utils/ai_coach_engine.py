@@ -179,6 +179,9 @@ class AICoachEngine:
         from google.generativeai.types import HarmCategory, HarmBlockThreshold
         return {
             "generation_config": genai.GenerationConfig(temperature=temperature, max_output_tokens=max_tokens),
+            # Without a deadline the SDK retries an overloaded model for many minutes in silence.
+            # Long replies (plan generation) get more time than chat.
+            "request_options": {"timeout": 90 if max_tokens <= 4000 else 300},
             # Fitness/health content trips default filters
             "safety_settings": {
                 HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.BLOCK_NONE,
