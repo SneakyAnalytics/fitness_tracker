@@ -316,6 +316,8 @@ cd frontend && npm install && npm run dev
 pytest -q && (cd frontend && npm test)
 ```
 
+To try changes against a copy of your own data, without touching production, run `bin/dev.sh` (see the top of the script).
+
 Production deployment, rollback, and Windows/WSL stability notes are in the [runbook](docs/deployment/RUNBOOK.md). Server addresses, usernames and folders are deliberately not in this repository: the deploy and sync scripts read them from a git-ignored `deploy.local.env` (template: [`deploy.local.env.example`](deploy.local.env.example)), and a test fails the build if one is committed. One-off maintenance (relinking FIT files, recomputing derived data) runs through `python -m src.utils.maintenance --help`.
 
 <details>

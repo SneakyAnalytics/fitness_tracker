@@ -1,6 +1,6 @@
 # Voice Coaching: Architecture & Implementation Plan
 
-**Status:** Approved direction; implementation not started  
+**Status:** Phase 0 built on `feature/voice-phase0`, awaiting sign-off; Phases 1 onwards not started  
 **Audience:** IDE coding agent / implementer  
 **Repository:** `SneakyAnalytics/fitness_tracker`  
 **Last reviewed:** 2026-12-25
@@ -411,16 +411,18 @@ The hybrid path should be the economical default: one short transcription call p
 
 Required by the athlete. It covers text chat too, so build it in Phase 0.
 
-- Under each coach reply: input and output tokens and estimated cost in dollars.
-- In the chat header: the running total for the week's session and for the current month.
-- Voice turns add transcription and live audio usage to the same line.
-- "Ask coach" (`/coach/ask`) shows the same.
-- Store usage with each turn in the database, so totals survive reloads and API restarts.
-- Include every model call made for the turn (tool rounds, retries, continuations) and cached-token pricing.
-- Label figures as estimates. If a model's price is unknown, show tokens and "cost unknown", not $0.00.
+**Signed off 2026-12-27:** show totals only, no per-reply figures.
 
-Today only a rounded "Session cost so far" notice exists. It is held in memory, shows no tokens, and "Ask coach" shows nothing.
-Some Gemini models are also priced at zero in `ai_coach_config.py`; check those against current pricing.
+- On the coaching page: estimated cost of the selected week's coaching and of the current month, with token counts on hover.
+- The totals cover recap chat, plan generation and save, and "Ask coach". Workout analyses are not included.
+- Voice turns add transcription and live audio usage to the same totals.
+- Usage is stored per turn in `coach_turns`, so totals survive reloads and API restarts.
+- Include every model call made for the turn (tool rounds, retries, continuations) and cached-token pricing.
+- If a model's price is unknown, say so; never show $0.00 for it. Gemini is priced by the model that served the request
+  (`GEMINI_PRICES` in `ai_coach_config.py`); add new models there.
+
+**Phase 0 as built:** the shared turn service is `src/utils/coaching_turns.py`, turns are in `coach_turns` (migration 17),
+and the chat page offers Retry for a turn that failed.
 
 ## 13. Observability
 

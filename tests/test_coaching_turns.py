@@ -137,6 +137,26 @@ def test_turn_left_processing_by_a_restart_is_offered_for_retry(session):
     assert pending["input"] == "Lost one"
 
 
+def test_streamed_gemini_reply_records_the_tokens_google_reports():
+    from types import SimpleNamespace as NS
+    from src.utils.ai_coach_engine import AICoachEngine
+
+    def chunk(text, total):
+        usage = NS(prompt_token_count=1000, cached_content_token_count=0, candidates_token_count=40,
+                   total_token_count=total)
+        return NS(text=text, usage_metadata=usage, _result=NS(model_version="gemini-3.8-flash"))
+
+    engine = AICoachEngine.__new__(AICoachEngine)
+    engine.model, engine.session_cost, engine.api_calls = AIModel.GEMINI_FREE, 0.0, []
+    engine.client = NS(generate_content=lambda *a, **k: iter([chunk("Hi ", 1040), chunk("there", 1300)]))
+
+    assert "".join(engine._call_api_streaming("prompt")) == "Hi there"
+    call, = engine.api_calls
+    # 300 output tokens: the reply plus thinking, taken from the last chunk's total.
+    assert (call["input_tokens"], call["output_tokens"]) == (1000, 300)
+    assert call["cost"] > 0
+
+
 def test_gemini_is_priced_by_the_model_that_answered():
     args = dict(model=AIModel.GEMINI_FREE, input_tokens=1_000_000, output_tokens=1_000_000)
     assert call_cost(served_model="models/gemini-3.8-flash", on="2026-12-31", **args) == pytest.approx(4.50)
