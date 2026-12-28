@@ -5,6 +5,21 @@
 **Repository:** `SneakyAnalytics/fitness_tracker`  
 **Last reviewed:** 2026-12-25
 
+## Pre-implementation findings (added 2026-12-27)
+
+Checked against `main`. Resolve these before the phase that needs them.
+
+- **Microphone needs HTTPS (before Phase 1).** The app is served over plain HTTP, and browsers only expose the microphone on
+  HTTPS or `localhost`, so recording would not work from a phone. `tailscale serve` can provide HTTPS on the private network,
+  for production and for phone testing of dev builds.
+- **There is no authentication (§10).** The API has no auth middleware and allows all CORS origins; the private network is the
+  only access control. Treat per-user limits as app-wide limits and do not expose these routes publicly.
+- **No OpenAI key is configured (Phase 1).** Either add one or implement the transcription adapter with Gemini, which is.
+- **A second chat surface exists.** "Ask coach" on a calendar day (`/coach/ask`, `AskCoach.jsx`) is not covered here. Decide
+  whether it gets voice too.
+- **Migration numbers:** use the next free one; [coach voice touchpoints](COACH_VOICE_TOUCHPOINTS_PLAN.md) also adds one.
+- **Testing:** follow §6 of that document (dev instance on a copy of the data).
+
 ## 1. Goal and non-negotiable decisions
 
 Add two complementary voice experiences to the existing weekly coaching workflow:
