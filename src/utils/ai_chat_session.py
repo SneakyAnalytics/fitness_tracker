@@ -539,14 +539,20 @@ Return ONLY a JSON array (possibly empty) of {{"goal_id": <id>, "new_status": "c
                 goals_store.update_goal(u["goal_id"], status=u["new_status"], progress_note=u.get("note"),
                                         db_path=self._db.db_path)
 
-    def persist(self) -> None:
+    def persist(self) -> bool:
         """Write current session state to the database."""
-        self._db.save_chat_session(
+        return self._db.save_chat_session(
             self.week_start_date,
             self.messages,
             self.current_plan,
             self.phase,
         )
+
+    def reload(self) -> None:
+        """Take the conversation from the database, which is the source of truth."""
+        row = self._db.load_chat_session(self.week_start_date)
+        if row:
+            self.messages, self.current_plan, self.phase = row["messages"], row["current_plan"], row["phase"]
 
     # --------------------------------------------------------- internal helpers
 

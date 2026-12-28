@@ -18,6 +18,9 @@ class SlowSession:
     def __init__(self):
         self.release = threading.Event()
 
+    def reload(self):
+        pass
+
     def save_plan(self, zwift_dir):
         self.release.wait(5)
         return True, "Plan saved", ["a.zwo", "b.zwo"]

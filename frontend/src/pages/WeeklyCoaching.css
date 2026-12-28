@@ -63,6 +63,28 @@
   margin-bottom: 0.25rem;
 }
 
+.coach-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-failed {
+  align-self: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 85%;
+  font-size: 0.85rem;
+  color: var(--color-error, #c0392b);
+}
+
 .chat-input {
   display: flex;
   gap: 0.5rem;

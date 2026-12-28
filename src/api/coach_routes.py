@@ -9,15 +9,17 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, Generator, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from src.storage import coach_turns
 from src.storage.database import WorkoutDatabase
-from src.utils import progression, training_load, zwift_ftp
+from src.utils import coaching_turns, progression, training_load, zwift_ftp
 from src.utils.ai_coach_config import AIModel
 
 router = APIRouter()
@@ -68,21 +70,21 @@ def _sse(events: Iterable[Dict[str, Any]]) -> StreamingResponse:
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-def _session_events(session, chunks: Iterable[str]) -> Generator[Dict[str, Any], None, None]:
-    for chunk in chunks:
-        if chunk:
-            if chunk.startswith("\n\n_🔎 "):
-                yield {"type": "status", "text": chunk.strip().strip("_").replace("🔎 ", "")}
-            else:
-                yield {"type": "text", "text": chunk}
-    session.persist()
-    yield {"type": "done", "phase": session.phase, "has_plan": bool(session.current_plan),
-           "cost": round(session._coach.session_cost, 4)}
+def _turn(session, kind: str, turn_id: str, text: Optional[str], respond) -> StreamingResponse:
+    try:
+        return _sse(coaching_turns.run_turn(session, kind, turn_id, text, respond))
+    except coaching_turns.TurnConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 def _session_state(session) -> Dict[str, Any]:
-    return {"week_start": session.week_start_date, "phase": session.phase,
-            "messages": session.messages, "current_plan": session.current_plan}
+    week = session.week_start_date
+    pending = coaching_turns.pending_turn(week, session._db.db_path)
+    # Read what is saved, not the session object, which may be mid-turn.
+    saved = session._db.load_chat_session(week) or {}
+    return {"week_start": week, "phase": saved.get("phase", "ANALYSIS"),
+            "messages": saved.get("messages", []), "current_plan": saved.get("current_plan"),
+            "pending_turn": pending, "usage": coach_turns.usage_totals(week, session._db.db_path)}
 
 
 class WeekRequest(BaseModel):
@@ -90,11 +92,16 @@ class WeekRequest(BaseModel):
     model: str = "CLAUDE_OPUS"
 
 
-class MessageRequest(WeekRequest):
+class TurnRequest(WeekRequest):
+    # Sent by the app so a retried request isn't run twice.
+    turn_id: str = Field(default_factory=lambda: str(uuid.uuid4()), min_length=8, max_length=64)
+
+
+class MessageRequest(TurnRequest):
     message: str = Field(min_length=1)
 
 
-class EditRequest(WeekRequest):
+class EditRequest(TurnRequest):
     feedback: str = Field(min_length=1)
 
 
@@ -110,31 +117,33 @@ def _require_finished_week(week_start: str) -> None:
                             detail=f"That week isn't over yet — the recap opens on Sunday {sunday:%b %d}.")
 
 
+def _week_end(session) -> str:
+    return (datetime.strptime(session.week_start_date, "%Y-%m-%d") + timedelta(days=6)).strftime("%Y-%m-%d")
+
+
 @router.post("/coach/session/begin")
-def begin_session(req: WeekRequest):
+def begin_session(req: TurnRequest):
     _require_finished_week(req.week_start)
     s = _session(req.week_start, req.model)
-    week_end = (datetime.strptime(s.week_start_date, "%Y-%m-%d") + timedelta(days=6)).strftime("%Y-%m-%d")
-    return _sse(_session_events(s, s.begin_analysis(week_end)))
+    return _turn(s, "begin", req.turn_id, None, lambda: s.begin_analysis(_week_end(s)))
 
 
 @router.post("/coach/session/message")
 def send_message(req: MessageRequest):
     s = _session(req.week_start, req.model)
-    return _sse(_session_events(s, s.chat(req.message)))
+    return _turn(s, "message", req.turn_id, req.message, lambda: s.chat(req.message))
 
 
 @router.post("/coach/session/generate")
-def generate_plan(req: WeekRequest):
+def generate_plan(req: TurnRequest):
     s = _session(req.week_start, req.model)
-    week_end = (datetime.strptime(s.week_start_date, "%Y-%m-%d") + timedelta(days=6)).strftime("%Y-%m-%d")
-    return _sse(_session_events(s, s.generate_plan(week_end)))
+    return _turn(s, "generate", req.turn_id, None, lambda: s.generate_plan(_week_end(s)))
 
 
 @router.post("/coach/session/edit")
 def edit_plan(req: EditRequest):
     s = _session(req.week_start, req.model)
-    return _sse(_session_events(s, s.apply_surgical_edit(req.feedback)))
+    return _turn(s, "edit", req.turn_id, req.feedback, lambda: s.apply_surgical_edit(req.feedback))
 
 
 # Saving writes the plan, then builds the Zwift files (fetching news text for each),
@@ -145,18 +154,28 @@ _saves: Dict[str, Dict[str, Any]] = {}
 @router.post("/coach/session/save")
 def save_plan(req: WeekRequest):
     s = _session(req.week_start, req.model)
-    if not s.current_plan:
-        raise HTTPException(status_code=400, detail="No plan to save")
     key = _monday(req.week_start)
-    with _sessions_lock:
-        if (_saves.get(key) or {}).get("state") == "running":
-            return _saves[key]
-        _saves[key] = {"state": "running", "started": datetime.now().isoformat(timespec="seconds")}
+    if (_saves.get(key) or {}).get("state") == "running":
+        return _saves[key]
+    if not coaching_turns.claim(key):
+        raise HTTPException(status_code=409, detail=coaching_turns.BUSY_MESSAGE)
+    try:
+        s.reload()
+        if not s.current_plan:
+            raise HTTPException(status_code=400, detail="No plan to save")
+    except Exception:
+        coaching_turns.release(key)
+        raise
+    _saves[key] = {"state": "running", "started": datetime.now().isoformat(timespec="seconds")}
     zwift_dir = os.getenv("ZWIFT_WORKOUTS_DIR", "shareable/zwift_workouts")
 
     def run():
         from src.storage.events import record_event
+        engine = getattr(s, "_coach", None)
+        first_call = len(engine.api_calls) if engine else 0
+        turn_id = str(uuid.uuid4())
         try:
+            coach_turns.start(turn_id, key, "save", None, engine.model.value if engine else "")
             ok, message, files = s.save_plan(zwift_dir)
             _saves[key] = {"state": "done" if ok else "error", "message": message, "zwift_files": files}
             if not ok:
@@ -164,6 +183,10 @@ def save_plan(req: WeekRequest):
         except Exception as exc:
             _saves[key] = {"state": "error", "message": str(exc)}
             record_event("error", "coach_save", f"Saving the plan failed: {exc}")
+        finally:
+            coach_turns.finish(turn_id, "completed" if _saves[key]["state"] == "done" else "failed",
+                               calls=engine.api_calls[first_call:] if engine else [])
+            coaching_turns.release(key)
 
     threading.Thread(target=run, daemon=True).start()
     return _saves[key]
@@ -249,14 +272,29 @@ def ask_coach(req: AskRequest):
     messages.append({"role": "user", "content": req.question})
     client = Anthropic(api_key=key)
 
-    def events():
+    def work(emit):
+        turn_id = str(uuid.uuid4())
+        calls: List[Dict[str, Any]] = []
         result: Dict[str, Any] = {}
-        for kind, value in stream_tool_conversation(client.messages, {}, ASK_MODEL.value, system, messages,
-                                                    db_path=db.db_path, max_tokens=8000, result=result):
-            yield {"type": kind, "text": value}
-        yield {"type": "done", "answer": result.get("text", "")}
+        coach_turns.start(turn_id, _monday(req.date), "ask", req.question, ASK_MODEL.value, db.db_path)
+        status, error = "failed", None
+        try:
+            for kind, value in stream_tool_conversation(
+                    client.messages, {}, ASK_MODEL.value, system, messages, db_path=db.db_path, max_tokens=8000,
+                    on_usage=lambda u: calls.append(coaching_turns.anthropic_call(ASK_MODEL, u)), result=result):
+                emit({"type": kind, "text": value})
+            status = "completed"
+            emit({"type": "done", "answer": result.get("text", "")})
+        except Exception as exc:
+            error = str(exc)
+            from src.storage.events import record_event
+            record_event("error", "coach_api", f"Ask coach failed: {exc}")
+            emit({"type": "error", "text": error})
+        finally:
+            coach_turns.finish(turn_id, status, answer=result.get("text"), error=error, calls=calls,
+                               db_path=db.db_path)
 
-    return _sse(events())
+    return _sse(coaching_turns.in_background(work))
 
 
 # ── Dashboard ────────────────────────────────────────────────────────────────

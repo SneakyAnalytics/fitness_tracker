@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { addDays, format, startOfWeek, subWeeks, addWeeks } from "date-fns";
-import { ChevronLeft, ChevronRight, Save, Send, Zap } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw, Save, Send, Zap } from "lucide-react";
 import { coachAPI, streamSSE } from "../api/client";
+import { newTurnId, retryRequest, usageSummary } from "../lib/coachTurns";
 import Markdown from "../components/Markdown";
 import WeekReview from "../components/WeekReview";
 import { CoachAvatar, CoachBoard, CoachWave } from "../components/CoachLogo";
@@ -19,7 +20,7 @@ const MODELS = [
   { id: "CLAUDE_OPUS", label: "Claude Opus 5 (best)" },
   { id: "CLAUDE_SONNET", label: "Claude Sonnet 5" },
   { id: "CLAUDE_HAIKU", label: "Claude Haiku 4.5" },
-  { id: "GEMINI_FREE", label: "Gemini Flash (free)" },
+  { id: "GEMINI_FREE", label: "Gemini Flash" },
 ];
 
 function lastCompletedWeek() {
@@ -72,6 +73,7 @@ function WeeklyCoaching() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [outgoing, setOutgoing] = useState(""); // the message being sent, shown until it's saved
   const [step, setStep] = useState(null); // "review" | "coach"; null = pick automatically
   const bottomRef = useRef(null);
   // Once last week's plan is saved there's nothing left to do there: open the current
@@ -84,6 +86,8 @@ function WeeklyCoaching() {
   const { data: session, isLoading } = useQuery({
     queryKey: key,
     queryFn: async () => (await coachAPI.getSession(weekStr, model)).data,
+    // A turn can still be running after the page lost its connection.
+    refetchInterval: (query) => (query.state.data?.pending_turn?.status === "processing" ? 3000 : false),
   });
 
   const { data: review } = useQuery({
@@ -111,14 +115,17 @@ function WeeklyCoaching() {
     setWeekStart(w);
   };
 
-  const run = async (path, extra = {}) => {
+  const run = async (path, extra = {}, turnId = newTurnId()) => {
+    const typed = extra.message || extra.feedback || "";
+    let failed = "";
     setBusy(true);
     setError("");
     setNotice("");
     setStreaming("");
+    setOutgoing(typed);
     let text = "";
     try {
-      await streamSSE(path, { week_start: weekStr, model, ...extra }, (event) => {
+      await streamSSE(path, { week_start: weekStr, model, turn_id: turnId, ...extra }, (event) => {
         if (event.type === "text") {
           if (!text) peep(); // the coach starts talking
           text += event.text;
@@ -126,26 +133,29 @@ function WeeklyCoaching() {
           setStatus("");
         } else if (event.type === "status") {
           setStatus(event.text);
-        } else if (event.type === "error") {
-          setError(event.text);
-        } else if (event.type === "done" && event.cost) {
-          setNotice(`Session cost so far: $${event.cost.toFixed(2)}`);
         }
+        // "error" events show on the unfinished turn below, with a Retry button.
       });
     } catch (err) {
-      setError(err.message);
+      failed = err.name === "TypeError" ? "Connection lost." : err.message;
     } finally {
+      await queryClient.invalidateQueries({ queryKey: key });
+      const saved = queryClient.getQueryData(key);
+      const received = saved?.pending_turn?.id === turnId
+        || saved?.messages?.some((m) => m.role === "user" && m.content === typed);
+      if (failed && !(received && saved?.pending_turn?.status === "processing")) setError(failed);
+      if (failed && typed && !received) setInput(typed); // never lose what was typed
       setBusy(false);
       setStatus("");
       setStreaming("");
-      await queryClient.invalidateQueries({ queryKey: key });
+      setOutgoing("");
     }
   };
 
   const send = (e) => {
     e.preventDefault();
     const message = input.trim();
-    if (!message) return;
+    if (!message || busy || pending?.status === "processing") return;
     setInput("");
     if (session?.phase === "REVIEWING" && session?.current_plan) {
       run("/coach/session/edit", { feedback: message });
@@ -183,12 +193,15 @@ function WeeklyCoaching() {
 
   const messages = session?.messages || [];
   const phase = session?.phase || "ANALYSIS";
+  const pending = busy ? null : session?.pending_turn;
+  const working = busy || pending?.status === "processing";
+  const usage = usageSummary(session?.usage, weekStr);
   const latestRecap = lastCompletedWeek();
   const weekFinished = weekStart <= latestRecap;
   const thisWeek = currentWeek();
   const range = `${format(weekStart, "MMM d")}–${format(addDays(weekStart, 6), "MMM d")}`;
   // Start on the review step until the conversation has begun.
-  const activeStep = step || (messages.length === 0 ? "review" : "coach");
+  const activeStep = step || (messages.length === 0 && !session?.pending_turn ? "review" : "coach");
 
   return (
     <div className="page-container coaching-page">
@@ -202,6 +215,12 @@ function WeeklyCoaching() {
                 ? <>Recap of {range}{phase === "SAVED" ? " · plan saved" : ""}</>
                 : <>This week, {range} · match workouts as you go; the coach opens Sunday</>}
             </p>
+            {usage && (
+              <p className="coach-cost" title={usage.title}>
+                <span>{usage.week}</span>
+                <span>{usage.month}</span>
+              </p>
+            )}
           </div>
         </div>
         <div className="coaching-controls">
@@ -256,7 +275,7 @@ function WeeklyCoaching() {
       )}
       <div className="chat card">
         {isLoading && <div className="spinner">Loading session…</div>}
-        {!isLoading && messages.length === 0 && !busy && (
+        {!isLoading && messages.length === 0 && !working && !pending && (
           <div className="chat-empty">
             <CoachWave size={130} />
             {weekFinished ? (
@@ -288,13 +307,24 @@ function WeeklyCoaching() {
             </div>
           )
         )}
-        {busy && (
+        {(outgoing || pending?.input) && <div className="chat-msg user">{outgoing || pending.input}</div>}
+        {pending?.status === "failed" && (
+          <div className="chat-failed" role="alert">
+            <span>That didn't go through. {pending.error}</span>
+            <button className="btn btn-outline" onClick={() => run(...retryRequest(pending), pending.id)}>
+              <RotateCcw size={14} /> Retry
+            </button>
+          </div>
+        )}
+        {working && (
           <div className="chat-row">
             <CoachAvatar speaking />
             <div className="chat-msg assistant">
               {saving && <div className="spinner saving-runner" aria-hidden="true" />}
               {status && <div className="chat-status">{saving ? "" : "🔎 "}{status}…</div>}
-              {streaming ? <Markdown>{streaming}</Markdown> : !status && <span className="chat-status">Thinking…</span>}
+              {streaming ? <Markdown>{streaming}</Markdown> : !status && (
+                <span className="chat-status">{busy ? "Thinking…" : "Still working on it. The reply will appear here."}</span>
+              )}
             </div>
           </div>
         )}
@@ -322,12 +352,12 @@ function WeeklyCoaching() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={phase === "REVIEWING" ? "Ask for changes to specific days…" : "Reply to your coach…"}
-            disabled={busy}
+            disabled={working}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) send(e);
             }}
           />
-          <button className="btn btn-primary" type="submit" disabled={busy || !input.trim()}>
+          <button className="btn btn-primary" type="submit" disabled={working || !input.trim()}>
             <Send size={16} />
           </button>
         </form>
@@ -335,12 +365,12 @@ function WeeklyCoaching() {
 
       <div className="coaching-actions">
         {messages.length > 0 && !session?.current_plan && (
-          <button className="btn btn-secondary" disabled={busy} onClick={() => run("/coach/session/generate")}>
+          <button className="btn btn-secondary" disabled={working} onClick={() => run("/coach/session/generate")}>
             <Zap size={16} /> Generate my plan now
           </button>
         )}
         {session?.current_plan && phase !== "SAVED" && (
-          <button className="btn btn-primary" disabled={busy} onClick={save}>
+          <button className="btn btn-primary" disabled={working} onClick={save}>
             <Save size={16} /> Save plan &amp; generate Zwift files
           </button>
         )}

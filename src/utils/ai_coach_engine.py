@@ -54,12 +54,12 @@ import re
 
 # Import our components
 try:
-    from .ai_coach_config import AIModel, AICoachConfig, MODEL_COSTS
+    from .ai_coach_config import AIModel, AICoachConfig, MODEL_COSTS, call_cost
     from .ai_prompts import AICoachPrompts, PromptContext
     from .coaching_notes import CoachingNotesManager
     from .ai_database_queries import AICoachDatabaseQueries
 except ImportError:
-    from ai_coach_config import AIModel, AICoachConfig, MODEL_COSTS
+    from ai_coach_config import AIModel, AICoachConfig, MODEL_COSTS, call_cost
     from ai_prompts import AICoachPrompts, PromptContext
     from coaching_notes import CoachingNotesManager
     from ai_database_queries import AICoachDatabaseQueries
@@ -188,26 +188,33 @@ class AICoachEngine:
             },
         }
 
-    def _record_cost(self, prompt_tokens: int, completion_tokens: int) -> float:
-        costs = MODEL_COSTS.get(self.model)
-        cost = 0.0
-        if costs:
-            cost = prompt_tokens / 1_000_000 * costs.input_cost + completion_tokens / 1_000_000 * costs.output_cost
-        self.session_cost += cost
+    def _record_cost(self, prompt_tokens: int, completion_tokens: int, served_model: Optional[str] = None,
+                     cache_write: int = 0, cache_read: int = 0) -> float:
+        """Log one model call. prompt_tokens excludes cached tokens."""
+        cost = call_cost(self.model, served_model, prompt_tokens, completion_tokens, cache_write, cache_read)
+        self.session_cost += cost or 0.0
         self.api_calls.append({
             'timestamp': datetime.now().isoformat(),
-            'model': self.model.value,
-            'tokens': prompt_tokens + completion_tokens,
+            'model': served_model or self.model.value,
+            'input_tokens': prompt_tokens + cache_write + cache_read,
+            'output_tokens': completion_tokens,
+            'tokens': prompt_tokens + cache_write + cache_read + completion_tokens,
             'cost': cost,
         })
-        return cost
+        return cost or 0.0
 
     def _record_usage(self, usage) -> float:
         """Cost from an Anthropic usage object, pricing cache writes/reads correctly."""
-        cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
-        cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
-        effective_input = usage.input_tokens + cache_write * 1.25 + cache_read * 0.1
-        return self._record_cost(int(effective_input), usage.output_tokens)
+        return self._record_cost(usage.input_tokens, usage.output_tokens,
+                                 cache_write=getattr(usage, "cache_creation_input_tokens", 0) or 0,
+                                 cache_read=getattr(usage, "cache_read_input_tokens", 0) or 0)
+
+    def _record_gemini_usage(self, usage, served_model: Optional[str]) -> float:
+        cached = getattr(usage, "cached_content_token_count", 0) or 0
+        prompt = usage.prompt_token_count or 0
+        # total - prompt also counts thinking tokens, which are billed as output.
+        output = max((usage.total_token_count or 0) - prompt, usage.candidates_token_count or 0)
+        return self._record_cost(prompt - cached, output, served_model=served_model, cache_read=cached)
 
     def _call_api(self, prompt: str, temperature: float = 0.7,
                   max_tokens: int = 4000) -> Tuple[str, Dict]:
@@ -234,7 +241,10 @@ class AICoachEngine:
                 candidate = response.candidates[0]
                 raise ValueError(f"Response blocked. Reason: {candidate.finish_reason}, Safety: {candidate.safety_ratings}")
             finish_reason = str(response.candidates[0].finish_reason) if response.candidates[0].finish_reason else None
-            prompt_tokens, completion_tokens = len(prompt) // 4, len(response_text) // 4
+            usage = response.usage_metadata
+            prompt_tokens, completion_tokens = usage.prompt_token_count, usage.candidates_token_count
+            self._record_gemini_usage(usage, getattr(response, "model_version", None)
+                                      or getattr(getattr(response, "_result", None), "model_version", None))
         else:
             response = None
             for attempt in range(3):
@@ -261,7 +271,7 @@ class AICoachEngine:
             'completion_tokens': completion_tokens,
             'finish_reason': finish_reason,
         }
-        metadata['cost'] = self.api_calls[-1]['cost'] if self.model.is_claude else self._record_cost(prompt_tokens, completion_tokens)
+        metadata['cost'] = self.api_calls[-1]['cost']
         return response_text, metadata
 
     def _mock_response(self, prompt: str) -> str:
@@ -305,12 +315,21 @@ Athlete responding well to current training load. Continue progressive approach.
 
         if self.model.is_gemini:
             response = self.client.generate_content(prompt, stream=True, **self._gemini_kwargs(temperature, max_tokens))
-            for chunk in response:
-                try:
-                    if chunk.text:
-                        yield chunk.text
-                except ValueError:
-                    pass  # chunk without text (e.g. safety metadata)
+            usage, served = None, None
+            try:
+                for chunk in response:
+                    # Each chunk repeats the running totals; the last one is complete.
+                    if chunk.usage_metadata.total_token_count:
+                        usage = chunk.usage_metadata
+                    served = getattr(getattr(chunk, "_result", None), "model_version", None) or served
+                    try:
+                        if chunk.text:
+                            yield chunk.text
+                    except ValueError:
+                        pass  # chunk without text (e.g. safety metadata)
+            finally:
+                if usage:
+                    self._record_gemini_usage(usage, served)
             return
 
         for attempt in range(3):

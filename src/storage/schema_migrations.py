@@ -238,6 +238,27 @@ def _m16_strength_log(conn):
         strength_log.backfill(conn)
 
 
+def _m17_coach_turns(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS coach_turns ("
+        " id TEXT PRIMARY KEY,"
+        " week_start TEXT NOT NULL,"
+        " kind TEXT NOT NULL,"
+        " input TEXT,"
+        " status TEXT NOT NULL,"
+        " answer TEXT,"
+        " error TEXT,"
+        " model TEXT,"
+        " input_tokens INTEGER NOT NULL DEFAULT 0,"
+        " output_tokens INTEGER NOT NULL DEFAULT 0,"
+        " cost_usd REAL NOT NULL DEFAULT 0,"
+        " unpriced_tokens INTEGER NOT NULL DEFAULT 0,"
+        " created_at TEXT NOT NULL,"
+        " completed_at TEXT)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_coach_turns_week ON coach_turns(week_start, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_coach_turns_created ON coach_turns(created_at)")
+
+
 MIGRATIONS: List[Tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "matching columns on workouts", _m1_matching_columns),
     (2, "workouts.proposed_workout_id foreign key + backfill", _m2_proposed_workout_fk),
@@ -255,6 +276,7 @@ MIGRATIONS: List[Tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (14, "workout_progression.work_target_power", _m14_progression_target),
     (15, "workouts.match_note", _m15_match_note),
     (16, "strength_log table + backfill from saved logs", _m16_strength_log),
+    (17, "coach_turns table (durable chat turns and usage)", _m17_coach_turns),
 ]
 
 

@@ -12,6 +12,7 @@ Supported models:
 """
 
 import os
+from datetime import date
 from typing import Dict, Optional
 from dataclasses import dataclass
 from enum import Enum
@@ -87,6 +88,38 @@ MODEL_COSTS = {
     AIModel.CLAUDE_SONNET: ModelCosts(input_cost=2.00, output_cost=10.00, provider="anthropic"),
     AIModel.CLAUDE_OPUS: ModelCosts(input_cost=5.00, output_cost=25.00, provider="anthropic"),
 }
+
+
+# Gemini is priced by the model that actually served the request (the "-latest"
+# aliases move), USD per million tokens: (effective from, input, cached input, output).
+# Source: ai.google.dev/gemini-api/docs/pricing, checked 2026-12-27.
+GEMINI_PRICES = {
+    "gemini-3.8-flash": [("2000-01-01", 0.75, 0.075, 3.75), ("2027-01-01", 1.50, 0.15, 7.50)],
+    "gemini-3.5-flash-lite": [("2000-01-01", 0.30, 0.03, 2.50)],
+    "gemini-3.1-pro-preview": [("2000-01-01", 2.00, 0.20, 12.00)],
+    "gemini-helium": [("2000-01-01", 1.50, 0.075, 7.50)],
+    "gemini-4-hydrogen": [("2000-01-01", 1.50, 0.075, 7.50)],
+    "gemini-4-neon": [("2000-01-01", 3.00, 0.15, 15.00)],
+}
+
+
+def call_cost(model: AIModel, served_model: Optional[str], input_tokens: int, output_tokens: int,
+              cache_write: int = 0, cache_read: int = 0, on: Optional[str] = None) -> Optional[float]:
+    """Estimated USD for one call, or None if the price isn't known.
+
+    input_tokens excludes cached tokens.
+    """
+    if model.is_claude:
+        rates = MODEL_COSTS[model]
+        effective_input = input_tokens + cache_write * 1.25 + cache_read * 0.1
+        return (effective_input * rates.input_cost + output_tokens * rates.output_cost) / 1_000_000
+    served = (served_model or "").removeprefix("models/")
+    history = GEMINI_PRICES.get(served)
+    if not history:
+        return None
+    day = on or date.today().isoformat()
+    _, input_rate, cached_rate, output_rate = [h for h in history if h[0] <= day][-1]
+    return (input_tokens * input_rate + cache_read * cached_rate + output_tokens * output_rate) / 1_000_000
 
 
 class AICoachConfig:
