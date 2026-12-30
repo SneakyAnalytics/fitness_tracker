@@ -6,6 +6,8 @@ import { ChevronLeft, ChevronRight, RotateCcw, Save, Send, Zap } from "lucide-re
 import { coachAPI, streamSSE } from "../api/client";
 import { newTurnId, retryRequest, usageSummary } from "../lib/coachTurns";
 import Markdown from "../components/Markdown";
+import VoiceInput from "../components/VoiceInput";
+import { appendTranscript } from "../lib/recorder";
 import WeekReview from "../components/WeekReview";
 import { CoachAvatar, CoachBoard, CoachWave } from "../components/CoachLogo";
 import { peep, whistle } from "../lib/sounds";
@@ -74,6 +76,7 @@ function WeeklyCoaching() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [outgoing, setOutgoing] = useState(""); // the message being sent, shown until it's saved
+  const [recording, setRecording] = useState(false);
   const [step, setStep] = useState(null); // "review" | "coach"; null = pick automatically
   const bottomRef = useRef(null);
   // Once last week's plan is saved there's nothing left to do there: open the current
@@ -155,7 +158,7 @@ function WeeklyCoaching() {
   const send = (e) => {
     e.preventDefault();
     const message = input.trim();
-    if (!message || busy || pending?.status === "processing") return;
+    if (!message || busy || recording || pending?.status === "processing") return;
     setInput("");
     if (session?.phase === "REVIEWING" && session?.current_plan) {
       run("/coach/session/edit", { feedback: message });
@@ -357,7 +360,16 @@ function WeeklyCoaching() {
               if (e.key === "Enter" && !e.shiftKey) send(e);
             }}
           />
-          <button className="btn btn-primary" type="submit" disabled={working || !input.trim()}>
+          <VoiceInput
+            weekStart={weekStr}
+            disabled={working}
+            onActiveChange={setRecording}
+            onText={(text) => {
+              setInput((current) => appendTranscript(current, text));
+              queryClient.invalidateQueries({ queryKey: key }); // show the updated cost
+            }}
+          />
+          <button className="btn btn-primary" type="submit" disabled={working || recording || !input.trim()}>
             <Send size={16} />
           </button>
         </form>

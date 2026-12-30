@@ -59,6 +59,18 @@ Restore a backup: stop the stack (`docker compose stop`), then
 `docker run --rm -v fitness_tracker_data:/d alpine cp /d/backups/<file>.db /d/fitness_data.db`,
 then `docker compose up -d`.
 
+## HTTPS (needed for the microphone)
+
+Browsers only allow the microphone on HTTPS, so voice input uses Tailscale's HTTPS in front of the web app. It is private to the
+tailnet and survives reboots. Set up once, on the server (HTTPS certificates must be enabled in the Tailscale admin console):
+
+```bash
+tailscale serve --bg --https=8443 http://localhost:3000   # then open https://<machine>.<tailnet>.ts.net:8443
+tailscale serve status
+```
+
+Port 8443 leaves 443 free for other apps. The same command on the Mac serves the dev copy (`bin/dev.sh`) to a phone.
+
 ## Keeping Docker stable on Windows
 
 The 22:30 `FitnessTrackerNightlySync` task runs `scripts\beelink_nightly_sync.ps1`: pulls the

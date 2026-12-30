@@ -1,0 +1,58 @@
+.voice-mic {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+}
+
+/* Takes its own line above the text box in a wrapping flex row. */
+.voice-bar {
+  order: -1;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+  scroll-margin: 6rem 0; /* clear the top bar and the phone's bottom tab bar when scrolled to */
+}
+
+.voice-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #d9362b;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes voice-pulse {
+  50% { opacity: 0.3; }
+}
+
+.voice-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  margin-right: auto;
+}
+
+.voice-level i {
+  width: 4px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.voice-error {
+  color: var(--color-error, #c0392b);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-dot { animation: none; }
+}

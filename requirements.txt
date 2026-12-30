@@ -3,7 +3,7 @@
 # Core API
 fastapi==0.121.3
 uvicorn==0.38.0
-python-multipart==0.0.6
+python-multipart==0.0.37
 
 # Data processing
 pandas==2.2.3
@@ -19,7 +19,7 @@ fitparse==1.2.0
 
 # AI APIs
 google-generativeai>=0.3.0
-google-genai>=0.4.0  # Updated version
+google-genai==2.8.0  # voice transcription uses the Interactions API
 anthropic==0.125.0
 
 # Browser automation

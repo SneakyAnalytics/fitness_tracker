@@ -100,7 +100,18 @@ GEMINI_PRICES = {
     "gemini-helium": [("2000-01-01", 1.50, 0.075, 7.50)],
     "gemini-4-hydrogen": [("2000-01-01", 1.50, 0.075, 7.50)],
     "gemini-4-neon": [("2000-01-01", 3.00, 0.15, 15.00)],
+    "gemini-transcribe-1": [("2000-01-01", 1.25, 1.25, 7.50)],
 }
+
+
+def gemini_cost(served_model: Optional[str], input_tokens: int, output_tokens: int,
+                cache_read: int = 0, on: Optional[str] = None) -> Optional[float]:
+    history = GEMINI_PRICES.get((served_model or "").removeprefix("models/"))
+    if not history:
+        return None
+    day = on or date.today().isoformat()
+    _, input_rate, cached_rate, output_rate = [h for h in history if h[0] <= day][-1]
+    return (input_tokens * input_rate + cache_read * cached_rate + output_tokens * output_rate) / 1_000_000
 
 
 def call_cost(model: AIModel, served_model: Optional[str], input_tokens: int, output_tokens: int,
@@ -113,13 +124,7 @@ def call_cost(model: AIModel, served_model: Optional[str], input_tokens: int, ou
         rates = MODEL_COSTS[model]
         effective_input = input_tokens + cache_write * 1.25 + cache_read * 0.1
         return (effective_input * rates.input_cost + output_tokens * rates.output_cost) / 1_000_000
-    served = (served_model or "").removeprefix("models/")
-    history = GEMINI_PRICES.get(served)
-    if not history:
-        return None
-    day = on or date.today().isoformat()
-    _, input_rate, cached_rate, output_rate = [h for h in history if h[0] <= day][-1]
-    return (input_tokens * input_rate + cache_read * cached_rate + output_tokens * output_rate) / 1_000_000
+    return gemini_cost(served_model, input_tokens, output_tokens, cache_read, on)
 
 
 class AICoachConfig:

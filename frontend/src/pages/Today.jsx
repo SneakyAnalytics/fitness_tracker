@@ -5,6 +5,7 @@ import { addDays, addWeeks, format, parseISO, startOfWeek } from "date-fns";
 import { ArrowRight, CheckCircle2, Flag } from "lucide-react";
 import { dashboardAPI } from "../api/client";
 import { SessionArt, sessionArtKey } from "../components/CoachLogo";
+import AskCoach from "../components/AskCoach";
 import TodaysCall from "../components/TodaysCall";
 import WeatherChip from "../components/WeatherChip";
 import WeekStrip from "../components/WeekStrip";
@@ -86,6 +87,8 @@ function Today() {
         </div>
       )}
       {sessions.map((w) => <SessionCard key={w.key} w={w} monday={monday} />)}
+
+      <AskCoach date={todayStr} key={todayStr} />
 
       {strip && <WeekStrip items={strip} />}
 

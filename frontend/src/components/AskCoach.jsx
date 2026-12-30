@@ -1,7 +1,10 @@
 import React, { useRef, useState } from "react";
+import { format, parseISO, startOfWeek } from "date-fns";
 import { MessageCircle, Send } from "lucide-react";
 import { streamSSE } from "../api/client";
 import Markdown from "./Markdown";
+import VoiceInput from "./VoiceInput";
+import { appendTranscript } from "../lib/recorder";
 import { CoachAvatar } from "./CoachLogo";
 import { peep } from "../lib/sounds";
 import "./AskCoach.css";
@@ -19,12 +22,13 @@ function AskCoach({ date }) {
   const [answer, setAnswer] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [error, setError] = useState("");
   const abortRef = useRef(null);
 
   const ask = async (text) => {
     const q = (text ?? question).trim();
-    if (!q || busy) return;
+    if (!q || busy || recording) return;
     setBusy(true);
     setError("");
     setAnswer("");
@@ -104,7 +108,13 @@ function AskCoach({ date }) {
           placeholder="Fueling, substitutions, what a movement is…"
           disabled={busy}
         />
-        <button className="btn btn-primary" type="submit" disabled={busy || !question.trim()}>
+        <VoiceInput
+          weekStart={format(startOfWeek(parseISO(date), { weekStartsOn: 1 }), "yyyy-MM-dd")}
+          disabled={busy}
+          onActiveChange={setRecording}
+          onText={(text) => setQuestion((current) => appendTranscript(current, text))}
+        />
+        <button className="btn btn-primary" type="submit" disabled={busy || recording || !question.trim()}>
           <Send size={16} />
         </button>
       </form>

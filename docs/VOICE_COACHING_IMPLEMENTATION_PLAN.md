@@ -1,6 +1,6 @@
 # Voice Coaching: Architecture & Implementation Plan
 
-**Status:** Phase 0 built on `feature/voice-phase0`, awaiting sign-off; Phases 1 onwards not started  
+**Status:** Phase 0 deployed 2026-12-27; Phase 1 on `feature/voice-phase1`; later phases not started  
 **Audience:** IDE coding agent / implementer  
 **Repository:** `SneakyAnalytics/fitness_tracker`  
 **Last reviewed:** 2026-12-25
@@ -498,6 +498,15 @@ There must be one conversation, one phase state machine and one plan throughout.
 5. Add tests for uploads, transcription errors and end-to-end turn behavior.
 
 **Exit:** an athlete can dictate, correct, send and see the normal canonical coach response.
+
+**Built (signed off 2026-12-29):**
+- Mic in the weekly chat and in "Ask coach", which is now also on the Today page. The athlete checks the words before sending.
+  Spoken replies stay in Phase 2.
+- `src/utils/transcription.py` uses **verbatim** mode. Smart mode obeys spoken editing commands: "make next week easier and put
+  it in a numbered list" came back without the second half.
+- Limits: 3 minutes in the app, 8 MB and 30 recordings per 10 minutes on the server (duration isn't decoded server-side).
+  Audio isn't stored here or by the provider (`store=False`). Cost counts toward the week and month totals.
+- The microphone needs HTTPS; see the runbook.
 
 ### Phase 2 — Hybrid voice output
 1. Add browser SpeechSynthesis narration for canonical assistant answer text.

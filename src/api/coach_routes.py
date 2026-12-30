@@ -8,18 +8,21 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import threading
+import time
 import uuid
+from collections import deque
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.storage import coach_turns
 from src.storage.database import WorkoutDatabase
-from src.utils import coaching_turns, progression, training_load, zwift_ftp
+from src.utils import coaching_turns, progression, training_load, transcription, zwift_ftp
 from src.utils.ai_coach_config import AIModel
 
 router = APIRouter()
@@ -195,6 +198,62 @@ def save_plan(req: WeekRequest):
 @router.get("/coach/session/save")
 def save_status(week_start: str):
     return _saves.get(_monday(week_start)) or {"state": "idle"}
+
+
+# ── Voice input ──────────────────────────────────────────────────────────────
+
+# A guard against a stuck client running up cost; far above normal use.
+TRANSCRIBE_LIMIT, TRANSCRIBE_WINDOW_S = 30, 600
+_transcribe_times: deque = deque()
+
+
+def _exercise_names(week_start: str, db_path: str) -> List[str]:
+    """Exercise names planned this week and next, to help the recogniser."""
+    end = (datetime.strptime(week_start, "%Y-%m-%d") + timedelta(days=13)).strftime("%Y-%m-%d")
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute("SELECT p.sections FROM proposed_workouts p JOIN daily_plans d ON d.id = p.dailyPlanId"
+                            " WHERE d.date BETWEEN ? AND ?", (week_start, end)).fetchall()
+    finally:
+        conn.close()
+    names = []
+    for (sections,) in rows:
+        for section in json.loads(sections or "[]"):
+            names += [e["name"] for e in section.get("exercises", []) if e.get("name")]
+    return names
+
+
+@router.post("/coach/session/transcribe")
+def transcribe_audio(week_start: str = Form(...), audio: UploadFile = File(...)):
+    """Turn a recording into text. It is returned for the athlete to check, never sent to the coach."""
+    mime = transcription.audio_type(audio.content_type)
+    if not mime:
+        raise HTTPException(status_code=415, detail="That recording format isn't supported.")
+    data = audio.file.read(transcription.MAX_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="The recording was empty.")
+    if len(data) > transcription.MAX_BYTES:
+        raise HTTPException(status_code=413, detail="That recording is too long. Keep it under 3 minutes.")
+    now = time.monotonic()
+    while _transcribe_times and now - _transcribe_times[0] > TRANSCRIBE_WINDOW_S:
+        _transcribe_times.popleft()
+    if len(_transcribe_times) >= TRANSCRIBE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many recordings just now. Try again in a few minutes.")
+    _transcribe_times.append(now)
+
+    week = _monday(week_start)
+    db = WorkoutDatabase()
+    turn_id = str(uuid.uuid4())
+    coach_turns.start(turn_id, week, "transcribe", None, transcription.MODEL, db.db_path)
+    try:
+        result = transcription.transcribe(data, mime, _exercise_names(week, db.db_path))
+    except Exception as exc:
+        from src.storage.events import record_event
+        record_event("error", "voice", f"Transcription failed: {exc}")
+        coach_turns.finish(turn_id, "failed", error=str(exc), db_path=db.db_path)
+        raise HTTPException(status_code=502, detail="Couldn't turn that into text. Try again, or type it.")
+    coach_turns.finish(turn_id, "completed", calls=[result["call"]], db_path=db.db_path)
+    return {"transcript": result["text"], "provider": transcription.PROVIDER}
 
 
 # ── Ask the coach about a specific day's workout ─────────────────────────────
