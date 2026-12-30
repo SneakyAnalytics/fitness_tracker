@@ -88,7 +88,7 @@ class FakeClient:
         task = request["messages"][0]["content"]
         if "plan this week's teaching" in task:
             reply = {"lessons": self.lessons}
-        elif any(name in task for name in self.fail_for):
+        elif any(name in task.split("# This session:")[1].split("\n")[0] for name in self.fail_for):
             raise RuntimeError("overloaded")
         else:
             reply = {"messages": [{"interval": 0, "anchor": "start", "text": "From the coach."}],
@@ -158,6 +158,9 @@ def test_a_week_is_written_from_one_context_and_lessons_are_remembered(monkeypat
 
     systems = {r["system"][0]["text"] for r in client.requests}
     assert len(systems) == 1 and "BRIEFING" in systems.pop()  # one shared, cacheable context
+    tasks = {r["messages"][0]["content"] for r in client.requests}
+    assert any("Tomorrow (Wed Mar 05): Flow (10 min)" in t for t in tasks)   # told the ride
+    assert any("Yesterday (Tue Mar 04): Sweet Spot (10 min)" in t for t in tasks)  # told the yoga
     rows = {w["name"]: json.loads(w["coach_script"]) for w in cs.week_workouts("2031-03-03", db.db_path)}
     assert rows["Sweet Spot"]["messages"][0]["text"] == "From the coach."
     assert rows["Flow"]["opening"].startswith("Hold it steady.")  # plain fallback, not a failure

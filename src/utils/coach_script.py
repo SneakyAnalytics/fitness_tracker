@@ -201,6 +201,21 @@ def _taught_text(db_path: str, workouts: List[Dict[str, Any]]) -> str:
     return "# Lessons you have already taught this athlete\n" + ("\n".join(lines) or "- none yet")
 
 
+def _day_context(row: Dict[str, Any], workouts: List[Dict[str, Any]]) -> str:
+    """The neighbouring days, worked out here so the coach never miscounts them."""
+    day = date.fromisoformat(row["date"][:10])
+    week_start = date.fromisoformat(week_start_of(row["date"]))
+    lines = [f"# When this is read: {_day_label(row['date'])}"]
+    for offset, label in ((-1, "Yesterday"), (0, "Also today"), (1, "Tomorrow")):
+        other = day + timedelta(days=offset)
+        if not 0 <= (other - week_start).days <= 6:
+            continue
+        names = [f"{w['name']} ({w.get('plannedDuration')} min)" for w in workouts
+                 if w["date"][:10] == other.isoformat() and w["id"] != row["id"]]
+        lines.append(f"- {label} ({_day_label(other.isoformat())}): {'; '.join(names) or 'nothing planned'}")
+    return "\n".join(lines)
+
+
 def _details(row: Dict[str, Any], db_path: str) -> str:
     from src.storage import strength_log
     from src.utils.progression import classify_archetype, get_progression
@@ -241,6 +256,10 @@ training science behind it (what adapts and how, why this intensity, duration, r
 deeper than slogans, in everyday words, tied to what they're doing at that moment.
 Honesty: everything about the athlete (sessions, numbers, dates, how they feel) must come from the facts
 given; a session is only done if listed as done - otherwise it is planned, even if its day has passed.
+You are writing ahead of time, and each message is read on its session's day. Say "yesterday", "today",
+"tonight" and "tomorrow" only as "When this is read" lists them; otherwise name the weekday. You can't
+know how a session will go, so closing messages never say a target was hit or praise how it went: say
+what a good one looks like, or what to do next.
 Well-established training science is welcome; say when evidence is mixed, cite no studies or statistics,
 and never promise injury prevention. Plain text, no emojis, no hashtags, no ALL CAPS."""
 
@@ -413,7 +432,8 @@ def write_week(week_start: str, db_path: str, briefing: str, model: AIModel = DE
         try:
             if not client:
                 raise RuntimeError(f"No API key for {model.value}")
-            task = f"{_details(row, db_path)}\n\n{_task_for(row, lessons.get(row['id'], []))}"
+            task = "\n\n".join([_day_context(row, workouts), _details(row, db_path),
+                                _task_for(row, lessons.get(row["id"], []))])
             return row, _ask(client, model, system, task, calls), True
         except Exception as exc:  # a saved plan must never fail over commentary
             record_event("warning", "coach_script", f"Plain messages used for {row['name']}: {exc}")
