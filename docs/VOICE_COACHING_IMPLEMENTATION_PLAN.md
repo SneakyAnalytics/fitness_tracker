@@ -1,6 +1,6 @@
 # Voice Coaching: Architecture & Implementation Plan
 
-**Status:** Phase 0 deployed 2026-12-27, Phase 1 deployed 2026-12-29; later phases not started  
+**Status:** Phases 0-2 deployed (2026-12-27 to 29); live voice (Phases 3-5) not started  
 **Audience:** IDE coding agent / implementer  
 **Repository:** `SneakyAnalytics/fitness_tracker`  
 **Last reviewed:** 2026-12-25
@@ -517,6 +517,10 @@ There must be one conversation, one phase state machine and one plan throughout.
 other replies have a Listen button. A picker with preview offers the device's English voices. `frontend/src/lib/speech.js`
 rewrites training shorthand for speech ("5x4min @ 350W" is read "5 by 4 minutes at 350 watts"); extend it when something
 sounds wrong. Recording stops playback.
+
+**Wanted next (athlete feedback, 2026-12-29):** device voices sound robotic, and replies are read word for word when they
+shouldn't be. A later enhancement should use a more natural voice and speak a conversational version of the reply (no lists,
+headings or number runs), with the full text on screen.
 
 **Exit:** optional spoken response with no new per-minute TTS provider dependency.
 
