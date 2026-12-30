@@ -1,6 +1,6 @@
 # Voice Coaching: Architecture & Implementation Plan
 
-**Status:** Phase 0 deployed 2026-12-27; Phase 1 on `feature/voice-phase1`; later phases not started  
+**Status:** Phase 0 deployed 2026-12-27, Phase 1 deployed 2026-12-29; later phases not started  
 **Audience:** IDE coding agent / implementer  
 **Repository:** `SneakyAnalytics/fitness_tracker`  
 **Last reviewed:** 2026-12-25
