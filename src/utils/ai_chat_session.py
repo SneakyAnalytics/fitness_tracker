@@ -151,18 +151,35 @@ class AIChatSession:
         )
 
         prompts = AICoachPrompts()
-        prior_sessions = self._db.load_prior_chat_sessions(
+        self._prior_sessions = self._db.load_prior_chat_sessions(
             before_date=self.week_start_date, n=2
         )
         self._system_prompt = prompts.build_chat_system_prompt(
             weekly_summary=self._weekly_summary,
             comprehensive_context=self._comprehensive_context,
             coaching_notes=self._coaching_notes,
-            prior_sessions=prior_sessions,
+            prior_sessions=self._prior_sessions,
             training_state=self._training_state,
             tools_enabled=self._tools_enabled,
         )
         self._prompts = prompts
+
+    def briefing(self) -> str:
+        """What the planning coach knows: its context, research notes and this week's conversation."""
+        self._ensure_context(self._week_end_date())
+        context = self._prompts.build_chat_system_prompt(
+            weekly_summary=self._weekly_summary,
+            comprehensive_context=self._comprehensive_context,
+            coaching_notes=self._coaching_notes,
+            prior_sessions=self._prior_sessions,
+            training_state=self._training_state,
+            with_instructions=False,
+        )
+        rag = self._prompts.rag_loader
+        knowledge = rag.format_for_prompt(rag.retrieve(query_topics={'intervals', 'periodization'}, max_tokens=6000))
+        conversation = _messages_to_text(self.messages)
+        return (f"{context}\n\n{knowledge}\n\n# The planning conversation for the coming week (week of "
+                f"{self.week_start_date} recap)\n{conversation}")
 
     # ------------------------------------------------------------- tool loop
 
@@ -421,6 +438,7 @@ class AIChatSession:
             workout_plan=self.current_plan,
             start_date=plan_start_date,
             output_dir=zwift_dir,
+            before_zwift=self._write_coach_scripts,
         )
         if success:
             self.phase = "SAVED"
@@ -443,6 +461,17 @@ class AIChatSession:
         return success, message, zwift_files
 
     # ----------------------------------------------------- persistence helper
+
+    def _write_coach_scripts(self, plan_start_date: str) -> None:
+        """The coach's in-workout messages for the new week, from the same context as the plan."""
+        from src.storage.events import record_event
+        from src.utils.coach_script import write_week
+
+        try:
+            calls = write_week(plan_start_date, self._db.db_path, self.briefing(), self._coach.model)
+            self._coach.api_calls.extend(calls)  # counted in this week's coaching cost
+        except Exception as exc:  # never fail a saved plan over commentary
+            record_event("warning", "coach_script", f"Couldn't write the coach's messages: {exc}")
 
     def _save_rationale(self, plan_start_date: str) -> None:
         """Store why this week's targets were chosen, for next week's coach to read."""

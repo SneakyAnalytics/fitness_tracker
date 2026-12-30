@@ -1853,7 +1853,7 @@ class WorkoutDatabase:
             print(f"Error creating/updating daily plan: {e}")
             return False
 
-    def create_proposed_workout(self, dailyPlanId: int, type: str, name: str, plannedDuration: int, plannedTSS_min: int, plannedTSS_max: int, targetRPE_min: int, targetRPE_max: int, intervals: str, sections: str, notes: Optional[str] = None) -> bool:
+    def create_proposed_workout(self, dailyPlanId: int, type: str, name: str, plannedDuration: int, plannedTSS_min: int, plannedTSS_max: int, targetRPE_min: int, targetRPE_max: int, intervals: str, sections: str, notes: Optional[str] = None, why: Optional[str] = None) -> bool:
         """Create a new proposed workout or update existing one"""
         try:
             with sqlite3.connect(self.db_path) as conn:
@@ -1878,11 +1878,11 @@ class WorkoutDatabase:
                         SET type = ?, plannedDuration = ?, 
                             plannedTSS_min = ?, plannedTSS_max = ?,
                             targetRPE_min = ?, targetRPE_max = ?,
-                            intervals = ?, sections = ?, notes = ?
+                            intervals = ?, sections = ?, notes = ?, why = ?, coach_script = NULL
                         WHERE id = ?
                         ''',
                         (type, plannedDuration, plannedTSS_min, plannedTSS_max, 
-                         targetRPE_min, targetRPE_max, intervals, sections, notes or "", workout_id)
+                         targetRPE_min, targetRPE_max, intervals, sections, notes or "", why, workout_id)
                     )
                     print(f"Updated existing proposed workout '{name}' for dailyPlanId {dailyPlanId}")
                 else:
@@ -1891,11 +1891,11 @@ class WorkoutDatabase:
                         '''
                         INSERT INTO proposed_workouts 
                         (dailyPlanId, type, name, plannedDuration, plannedTSS_min, plannedTSS_max, 
-                         targetRPE_min, targetRPE_max, intervals, sections, notes)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         targetRPE_min, targetRPE_max, intervals, sections, notes, why)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ''',
                         (dailyPlanId, type, name, plannedDuration, plannedTSS_min, plannedTSS_max, 
-                         targetRPE_min, targetRPE_max, intervals, sections, notes or "")
+                         targetRPE_min, targetRPE_max, intervals, sections, notes or "", why)
                     )
                     print(f"Created new proposed workout '{name}' for dailyPlanId {dailyPlanId}")
 
@@ -2121,7 +2121,7 @@ class WorkoutDatabase:
                     pw.id, pw.type, pw.name, pw.plannedDuration, 
                     pw.plannedTSS_min, pw.plannedTSS_max, 
                     pw.targetRPE_min, pw.targetRPE_max,
-                    pw.intervals, pw.sections, pw.notes
+                    pw.intervals, pw.sections, pw.notes, pw.why, pw.coach_script
                 FROM daily_plans dp
                 LEFT JOIN proposed_workouts pw ON dp.id = pw.dailyPlanId
                 WHERE dp.date BETWEEN ? AND ?
@@ -2150,7 +2150,9 @@ class WorkoutDatabase:
                         'targetRPE_max': row[11],
                         'intervals': row[12],
                         'sections': row[13],
-                        'notes': row[14]
+                        'notes': row[14],
+                        'why': row[15],
+                        'coach_script': row[16]
                     }
                     daily_workouts.append(workout)
             

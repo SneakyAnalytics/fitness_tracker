@@ -4,6 +4,7 @@
   python -m src.utils.maintenance refresh-derived
   python -m src.utils.maintenance backfill        # everything, in the right order
   python -m src.utils.maintenance drop-orphan-tables --yes   # backs up first
+  python -m src.utils.maintenance coach-messages --week 2026-12-28   # costs model calls
 
 Execution scores / lap markers: see `python -m src.utils.reanalyze --help`.
 """
@@ -30,10 +31,15 @@ def main() -> None:
     sub.add_parser("backfill", help="link FIT files, add lap markers, rescore executions, refresh derived data")
     drop = sub.add_parser("drop-orphan-tables", help="drop leftover *_old/*_backup tables (backs up the DB first)")
     drop.add_argument("--yes", action="store_true", help="actually drop (otherwise just list)")
+    script = sub.add_parser("coach-messages", help="write the coach's in-workout messages for a saved week")
+    script.add_argument("--week", required=True, help="any date in the plan week")
+    script.add_argument("--from", dest="from_date", default=date.today().isoformat())
     args = parser.parse_args()
 
     db = WorkoutDatabase()  # applies pending schema migrations
-    if args.cmd == "link-fits":
+    if args.cmd == "coach-messages":
+        write_coach_messages(db, args.week, args.from_date)
+    elif args.cmd == "link-fits":
         print(f"Linked {link_fit_files(db.db_path, args.start, args.end)} workouts to FIT files")
     elif args.cmd == "repair-fit-links":
         from src.storage.workout_matching import repair_fit_links
@@ -60,6 +66,30 @@ def main() -> None:
         print(training_load.refresh_all(db.db_path))
     elif args.cmd == "drop-orphan-tables":
         drop_orphan_tables(db.db_path, confirm=args.yes)
+
+
+def write_coach_messages(db: WorkoutDatabase, week_start: str, from_date: str) -> None:
+    """(Re)write the coach's in-workout messages for a saved week and rebuild its Zwift files."""
+    import uuid
+    from datetime import datetime, timedelta
+
+    from src.storage import coach_turns
+    from src.utils.ai_chat_session import AIChatSession
+    from src.utils.coach_script import DEFAULT_MODEL, week_start_of, write_week
+    from src.utils.refresh_daily_zwift_news import refresh_zwift_files
+
+    week_start = week_start_of(week_start)
+    recap = (datetime.strptime(week_start, "%Y-%m-%d") - timedelta(days=7)).strftime("%Y-%m-%d")
+    briefing = AIChatSession.load_or_create(recap, db, None).briefing()
+    calls = write_week(week_start, db.db_path, briefing, DEFAULT_MODEL, from_date=from_date)
+    turn = str(uuid.uuid4())
+    coach_turns.start(turn, recap, "script", None, DEFAULT_MODEL.value, db.db_path)
+    coach_turns.finish(turn, "completed", calls=calls, db_path=db.db_path)
+    print(f"{len(calls)} model calls, about ${sum(c['cost'] or 0 for c in calls):.2f}")
+    for offset in range(7):
+        day = (datetime.strptime(week_start, "%Y-%m-%d") + timedelta(days=offset)).strftime("%Y-%m-%d")
+        if day >= from_date:
+            refresh_zwift_files(day)
 
 
 ORPHAN_TABLES = ("workouts_old", "fit_files_old", "proposed_workouts_backup",

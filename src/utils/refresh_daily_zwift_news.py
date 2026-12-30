@@ -62,8 +62,8 @@ def plan_week_number(db: WorkoutDatabase, target_date: str) -> Optional[int]:
     return row[0] if row else None
 
 
-def refresh_daily_zwift_news(target_date: Optional[str] = None) -> list[str]:
-    """Regenerate today's Zwift files so text events use fresh news."""
+def refresh_zwift_files(target_date: Optional[str] = None) -> list[str]:
+    """Rebuild a day's Zwift files from the saved plan (re-scales watt targets if FTP changed)."""
     if target_date is None:
         target_date = date.today().isoformat()
 
@@ -96,7 +96,7 @@ if __name__ == "__main__":
         n = plan_week_number(WorkoutDatabase(), args.date or date.today().isoformat())
         print(f"Week_{n}" if n else "")
     else:
-        files = refresh_daily_zwift_news(args.date)
+        files = refresh_zwift_files(args.date)
         print(f"Generated {len(files)} file(s):")
         for path in files:
             print(f"- {path}")

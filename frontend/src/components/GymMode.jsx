@@ -8,6 +8,8 @@ import { clock, cuesFor, describeSession, expandSets, holdSteps, logEntry, restS
 import { movementTiming } from "../lib/workouts";
 import { describeSet, prescription } from "./ExerciseDetail";
 import ExerciseCarousel from "./ExerciseCarousel";
+import CoachSays from "./CoachSays";
+import { coachSays } from "../lib/coachNotes";
 import { HoldReadout, useHoldTimer } from "./HoldTimer";
 import "./GymMode.css";
 
@@ -23,12 +25,13 @@ export default function GymMode(props) {
   return createPortal(<GymSession {...props} />, document.body);
 }
 
-function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
+function GymSession({ title, date, exercises, coach, logs = {}, onSave, onClose }) {
   const [idx, setIdx] = useState(0);
   const [done, setDone] = useState({});                // exercise index -> sets ticked
   const [rest, setRest] = useState(null);              // { endsAt, total } while resting
   const [now, setNow] = useState(Date.now());
   const [finished, setFinished] = useState(false);
+  const [briefed, setBriefed] = useState(Object.keys(logs).length > 0); // skip the opening when resuming
   const [typed, setTyped] = useState(() => {           // exercise id -> [{weight, reps}] values (typed or confirmed)
     const out = {};
     Object.entries(logs).forEach(([id, l]) => { if (Array.isArray(l?.sets)) out[id] = l.sets.map((s) => ({ weight: String(s.weight ?? ""), reps: String(s.reps ?? "") })); });
@@ -176,6 +179,21 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
     </div>
   );
 
+  if (coach?.opening && !briefed) {
+    return (
+      <div className="gym" role="dialog" aria-modal="true" aria-label={`Gym mode: ${title}`}>
+        <header className="gym-top">
+          <button className="gym-icon" onClick={onClose} aria-label="Close gym mode"><X size={22} /></button>
+          <div className="gym-heading"><strong>{title}</strong><span>Before you start</span></div>
+        </header>
+        <main className="gym-body"><CoachSays text={coach.opening} size={48} /></main>
+        <footer className="gym-nav">
+          <button className="gym-primary" onClick={() => setBriefed(true)}><ArrowRight size={22} /> Let's go</button>
+        </footer>
+      </div>
+    );
+  }
+
   if (finished) {
     return (
       <div className="gym" role="dialog" aria-modal="true" aria-label="Workout complete">
@@ -183,6 +201,7 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
           <Check size={64} />
           <h2>Workout complete</h2>
           <p>{exercises.length} exercises · {Math.round(progress * 100)}% of sets ticked off.</p>
+          <CoachSays text={coach?.finish} />
           {pendingList.length === 0 ? <p>Your weights and reps are saved, and the coach will use them to set next week's loads.</p> : failedBanner}
           <button className="gym-big" onClick={async () => { await chain.current; if (!Object.keys(pending).length || window.confirm("Some entries are not saved yet. Close anyway?")) onClose(); }}>Done</button>
         </div>
@@ -195,6 +214,9 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
   const allSetsDone = completed >= sets.length;
   const cues = cuesFor(exercise, completed);
   const showSets = !timing || sets.length > 1;
+  const says = coachSays(coach, exercise.name, {
+    resting: Boolean(rest), holding: Boolean(timing) && !allSetsDone, setsDone: completed,
+  });
 
   // One main action, always in the same place (bottom bar): tick the set, start/pause the hold, skip the rest, or move on.
   const primary = rest
@@ -225,6 +247,8 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
           <h2 className="gym-name">{exercise.name}</h2>
           {summary && <p className="gym-rx">{summary}</p>}
         </div>
+
+        {!rest && <CoachSays text={says} />}
 
         <ExerciseCarousel name={exercise.name} />
 
@@ -275,6 +299,7 @@ function GymSession({ title, date, exercises, logs = {}, onSave, onClose }) {
               <button onClick={() => setRest((r) => ({ ...r, endsAt: r.endsAt + 15000, total: r.total + 15 }))}><Plus size={14} /> 15 s</button>
             </div>
             <div className="gym-rest-bar"><span style={{ width: `${(leftSec / rest.total) * 100}%` }} /></div>
+            <CoachSays text={says} />
           </div>
         ) : timing && !allSetsDone ? (
           <div className="gym-hold">

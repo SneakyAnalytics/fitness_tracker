@@ -1,6 +1,6 @@
 # Daily 05:00 task on the Beelink (Task Scheduler: ZwiftSyncToMac).
 #
-# 1. Regenerate today's Zwift workout with fresh news text (inside the container).
+# 1. Rebuild today's Zwift workout from the saved plan (re-scales targets if FTP changed).
 # 2. Copy this plan week's Week_<n> folder out of the Docker volume and scp it to the Mac.
 #
 # Everything runs through the container: the Beelink has no host Python, and the
@@ -25,9 +25,9 @@ if (-not ($MacHost -and $MacUser -and $MacZwiftDir)) { Log "ERROR: MAC_TAILSCALE
 $container = "fitness-tracker-api"
 $failed = $false
 
-Log "Refreshing today's Zwift files with fresh news..."
+Log "Rebuilding today's Zwift files from the saved plan..."
 docker exec $container python -m src.utils.refresh_daily_zwift_news 2>&1 | ForEach-Object { Add-Content $log "  $_" }
-if ($LASTEXITCODE -ne 0) { Log "WARNING: news refresh failed (exit $LASTEXITCODE); syncing existing files"; $failed = $true }
+if ($LASTEXITCODE -ne 0) { Log "WARNING: rebuild failed (exit $LASTEXITCODE); syncing existing files"; $failed = $true }
 
 $weekOut = docker exec $container python -m src.utils.refresh_daily_zwift_news --week-dir 2>$null
 if ($LASTEXITCODE -ne 0) { Log "ERROR: could not ask the container for the plan week (is Docker running?)"; exit 1 }

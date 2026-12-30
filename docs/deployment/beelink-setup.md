@@ -102,24 +102,17 @@ ssh <user>@BEELINK_IP "docker logs fitness-tracker-ui"
 scp local_file.py <user>@BEELINK_IP:/c/Users/<user>/fitness_tracker/
 ```
 
-## Zwift Daily News Refresh (5am)
+## Daily Zwift Rebuild (5am)
 
-This system regenerates **today's bike workouts** each morning with fresh news text events and then syncs them to the Mac.
+This rebuilds **today's bike workouts** from the saved plan each morning and syncs them to the Mac.
 
 **What runs (Beelink):**
 
 1. `scripts/beelink_sync_zwift_to_mac.ps1`
-2. Inside that script: `python -m src.utils.refresh_daily_zwift_news`
-3. Regenerates **entire** .zwo files for **today only** (bike workouts only)
+2. Inside that script: `python -m src.utils.refresh_daily_zwift_news` (the module keeps its old name)
+3. Rebuilds the .zwo files for **today only**, re-scaling watt targets if FTP changed. The coach's messages come
+   from the saved script, so there are no model or network calls.
 4. Syncs to Mac Zwift folder via SCP
-
-**Important behavior:**
-
-- News stories are filtered to **today or yesterday** only
-- Content is **mostly news** + occasional quote
-- Trivia is disabled
-- A **weather forecast** message is inserted near the start of each workout
-- Files are fully regenerated (not placeholder replacement)
 
 **Scheduled Task:**
 
@@ -127,26 +120,13 @@ This system regenerates **today's bike workouts** each morning with fresh news t
 - Time: **05:00** local
 - Command: `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\<user>\fitness_tracker\scripts\beelink_sync_zwift_to_mac.ps1`
 
-## Weekly vs Daily Flow (How Workouts Update)
+## Weekly Flow
 
-**Weekly Plan Generation (manual trigger):**
-
-1. Weekly analysis → new plan in DB
-2. Zwift generator creates .zwo files for the week
-3. These files include **dynamic text events** at generation time
-
-**Daily Refresh (automated at 5am):**
-
-1. If **today has a bike workout**, regenerate its .zwo file
-2. Fresh news text events are inserted for today/yesterday
-3. Updated file is copied to the Mac Zwift folder
-
-## Preview Today's News Content (Beelink)
-
-To confirm what will appear in Zwift for today:
+Saving a new plan writes the coach's messages for each workout, then builds the week's .zwo files. To rewrite the
+messages for a saved week:
 
 ```
-docker exec fitness-tracker-api python /app/src/utils/preview_news_today.py
+docker exec fitness-tracker-api python -m src.utils.maintenance coach-messages --week YYYY-MM-DD
 ```
 
 ## Local Summary Fallback (Ollama)

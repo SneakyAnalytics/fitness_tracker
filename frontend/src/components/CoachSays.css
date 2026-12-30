@@ -1,0 +1,24 @@
+.coach-says {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  border-left: 3px solid #8be3ee;
+  background: rgba(139, 227, 238, 0.1);
+  line-height: 1.45;
+  font-size: 0.95rem;
+}
+
+.coach-says p {
+  margin: 0;
+}
+
+.coach-says > :first-child {
+  flex-shrink: 0;
+}
+
+.today-session-body .coach-says {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 0.9rem;
+}

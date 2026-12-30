@@ -1089,6 +1089,12 @@ Create a 7-day workout plan based on your analysis and the athlete's context.
    - Week focus notes
    - Special considerations
 
+8. **Say Why (every workout)**
+   - Add a "why" string to every workout: 2-3 sentences on what this session is for and why it sits
+     here this week. The athlete's in-workout coaching is written from it.
+   - In strength and mobility sets, "notes" are form cues only (at most two, short, about what to do
+     with the body). Reasons, history and encouragement belong in "why", not in set notes.
+
 ## Output Format
 
 Return ONLY valid JSON (no markdown code blocks, no extra text).
@@ -1170,7 +1176,8 @@ Remember: Quality over quantity. Each workout should have clear purpose and prop
                                   coaching_notes: Dict,
                                   prior_sessions: Optional[list] = None,
                                   training_state: Optional[str] = None,
-                                  tools_enabled: bool = False) -> str:
+                                  tools_enabled: bool = False,
+                                  with_instructions: bool = True) -> str:
         """
         Build the one-shot system prompt for the interactive chat coach session.
 
@@ -1218,6 +1225,9 @@ Remember: Quality over quantity. Each workout should have clear purpose and prop
         if prior_sessions:
             sections.append(self._build_prior_sessions_context(prior_sessions))
             sections.append("\n" + "=" * 80 + "\n")
+
+        if not with_instructions:  # the same briefing, for writing in-workout messages
+            return "\n".join(sections)
 
         sections.append("""# Interactive Chat Coaching Instructions
 
@@ -1287,6 +1297,7 @@ Apply the athlete's requested changes and return ONLY the affected day objects.
 - Only include days that actually changed
 - Do NOT include commentary, markdown fences, or any text outside the JSON
 - Preserve all unchanged workouts within a modified day exactly as-is
+- When you change a workout, update its "why" to match
 - If a day becomes a rest day, set "workouts" to []
 """
 

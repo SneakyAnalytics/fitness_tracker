@@ -9,7 +9,7 @@ Start with the [project README](../README.md): what the system does, the sports 
 | [`deployment/local-development.md`](deployment/local-development.md) | Running the API, admin app and front end on a laptop |
 | [`deployment/beelink-setup.md`](deployment/beelink-setup.md), [`docker-guide.md`](deployment/docker-guide.md) | First-time server setup and Docker notes |
 | [`architecture/`](architecture) | Original design notes: database schema, data flow, API endpoints, the coaching system |
-| [`features/`](features) | Original per-feature notes: TrainingPeaks sync, workout analysis, AI coaching |
+| [`features/`](features) | Original per-feature notes: TrainingPeaks sync, AI coaching |
 
 The architecture and feature notes were written for the first, Streamlit-based version and carry a status line saying so.
 The app has since grown (computed training load, measured execution scoring, a tool-using coach, a React front end);

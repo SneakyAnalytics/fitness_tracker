@@ -77,7 +77,7 @@ try {
         -Trigger $trigger `
         -Settings $settings `
         -Principal $principal `
-        -Description "Daily sync of Zwift workout files with fresh news content to Mac via Tailscale" | Out-Null
+        -Description "Daily rebuild of Zwift workout files and copy to Mac via Tailscale" | Out-Null
     
     Write-Host "✓ Task created successfully: $TaskName" -ForegroundColor Green
     Write-Host ""

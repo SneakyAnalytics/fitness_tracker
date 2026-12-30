@@ -79,7 +79,7 @@ step's suggestion (nothing is confirmed; that's still the Sunday review). Log:
 `logs\nightly_sync.log`. Run by hand: `schtasks /run /tn FitnessTrackerNightlySync`.
 
 The 05:00 `ZwiftSyncToMac` task runs `scripts\beelink_sync_zwift_to_mac.ps1` (shipped by every
-deploy). It regenerates today's workout with fresh news inside the container, copies that plan
+deploy). It rebuilds today's workout from the saved plan inside the container, copies that plan
 week's `Week_<n>` folder out of the volume and scp's it to the Mac. Log:
 `C:\Users\<user>\fitness_tracker\logs\zwift_sync.log`. Run it by hand with
 `schtasks /run /tn ZwiftSyncToMac`.

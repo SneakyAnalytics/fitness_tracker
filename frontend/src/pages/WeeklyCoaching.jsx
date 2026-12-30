@@ -191,7 +191,7 @@ function WeeklyCoaching() {
       const started = Date.now();
       while (job.state === "running") {
         const mins = Math.floor((Date.now() - started) / 60000);
-        setStatus(`Saving the plan and building Zwift files${mins ? ` (${mins} min so far)` : ""}`);
+        setStatus(`Saving the plan, writing your coach's messages and building Zwift files${mins ? ` (${mins} min so far)` : ""}`);
         await new Promise((r) => setTimeout(r, 3000));
         job = (await coachAPI.saveStatus(weekStr)).data;
       }

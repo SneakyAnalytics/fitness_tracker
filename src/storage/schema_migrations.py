@@ -259,6 +259,24 @@ def _m17_coach_turns(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_coach_turns_created ON coach_turns(created_at)")
 
 
+def _m18_coach_scripts(conn: sqlite3.Connection) -> None:
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(proposed_workouts)")}
+    if columns:
+        for column in ("why", "coach_script"):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE proposed_workouts ADD COLUMN {column} TEXT")
+    # Kept by date and name, not workout id: re-saving a week replaces its workout rows.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS coach_lessons ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " workout_date TEXT NOT NULL,"
+        " workout_name TEXT NOT NULL,"
+        " topic TEXT NOT NULL,"
+        " angle TEXT,"
+        " depth INTEGER NOT NULL DEFAULT 1,"
+        " created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+
+
 MIGRATIONS: List[Tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "matching columns on workouts", _m1_matching_columns),
     (2, "workouts.proposed_workout_id foreign key + backfill", _m2_proposed_workout_fk),
@@ -277,6 +295,7 @@ MIGRATIONS: List[Tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (15, "workouts.match_note", _m15_match_note),
     (16, "strength_log table + backfill from saved logs", _m16_strength_log),
     (17, "coach_turns table (durable chat turns and usage)", _m17_coach_turns),
+    (18, "proposed_workouts why + coach_script, coach_lessons ledger", _m18_coach_scripts),
 ]
 
 

@@ -588,27 +588,11 @@ The generator supports multiple formats:
 }
 ```
 
-### Dynamic Text Alerts
+### Coach messages
 
-Workouts include entertaining in-ride messages:
-
-```python
-# Automatically generated based on context
-"💪 Interval 2/4 - You're crushing it!"
-"🔥 Final interval! Leave nothing in the tank!"
-"😅 Halfway through this suffer-fest. Breathe!"
-```
-
-**Customize:**
-
-```python
-from src.utils.dynamic_workout_content import dynamic_content
-
-# Add custom messages
-dynamic_content.content['interval_start'].append(
-    "Your custom motivational message here!"
-)
-```
+The on-screen text in each ride is the coach's script for that workout, written when the plan is saved
+(`src/utils/coach_script.py`). Code places each message so it has time to be read, and keeps it inside its interval.
+If the writer can't be reached, plain messages are built from the plan.
 
 ### Complete Example
 

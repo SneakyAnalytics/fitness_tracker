@@ -6,6 +6,8 @@ import { ArrowRight, CheckCircle2, Flag } from "lucide-react";
 import { dashboardAPI } from "../api/client";
 import { SessionArt, sessionArtKey } from "../components/CoachLogo";
 import AskCoach from "../components/AskCoach";
+import CoachSays from "../components/CoachSays";
+import { coachScript } from "../lib/coachNotes";
 import TodaysCall from "../components/TodaysCall";
 import WeatherChip from "../components/WeatherChip";
 import WeekStrip from "../components/WeekStrip";
@@ -33,6 +35,7 @@ function SessionCard({ w, monday }) {
         </span>
         <h3>{displayName(w)}</h3>
         <p className="today-meta">{meta}</p>
+        {!w.completed && <CoachSays text={coachScript(w)?.opening} size={28} />}
         <Link className="btn btn-primary" to={`/calendar?week=${iso(monday)}&open=${w.key}`}>
           {w.completed ? "See how it went" : "Open workout"} <ArrowRight size={16} />
         </Link>

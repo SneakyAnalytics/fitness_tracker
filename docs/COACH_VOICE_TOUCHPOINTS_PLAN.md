@@ -1,7 +1,18 @@
 # Coach Voice Touchpoints: Plan
 
-**Status:** Planned; not started. Build after [voice coaching](VOICE_COACHING_IMPLEMENTATION_PLAN.md), except Phase 0 below, which can ship any time.
+**Status:** Phases 0-3 built (2026-12-29) on `feature/coach-in-workouts`; Phase 4 (replies and daily follow-ups) not started.
 **Written:** 2026-12-27, from the code on `main` and a copy of the live data.
+
+**As built (athlete feedback 2026-12-29: same context as the planner, deeper science, an evolving coach):**
+- `src/utils/coach_script.py` writes a week from one shared, cached briefing: the planner's context and research notes, the
+  conversation that produced the plan, and the plan. It uses the planning model (Opus by default).
+- Lessons are planned across the week first, then recorded in `coach_lessons`; a lesson for a session that never happened
+  can be taught again. Ride anchors also allow "minute N" within an interval.
+- Zwift shows a message for about 10 seconds: messages are at most 90 characters, 12 seconds apart, and longer thoughts
+  are split into parts. `duration` is not used.
+- Gym mode shows the opening on its own card first, then a note on each movement and during rests and holds.
+- About $0.10 per ride with Opus; a full week is about $1. Rewrite a saved week with
+  `maintenance coach-messages --week YYYY-MM-DD`.
 
 ## 1. Goal
 

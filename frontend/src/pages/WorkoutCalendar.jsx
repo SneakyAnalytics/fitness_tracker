@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -42,6 +42,8 @@ import IntervalVisualizer from "../components/IntervalVisualizer";
 import ExerciseDetail from "../components/ExerciseDetail";
 import GymMode from "../components/GymMode";
 import AskCoach from "../components/AskCoach";
+import CoachSays from "../components/CoachSays";
+import { coachScript, movementNotes } from "../lib/coachNotes";
 import "./WorkoutCalendar.css";
 
 function getWorkoutIcon(type) {
@@ -259,6 +261,7 @@ function WorkoutCalendar() {
 
 function ExerciseList({ workout }) {
   const exercises = flattenExercises(workout);
+  const coach = coachScript(workout);
   const [gym, setGym] = useState(false);
   const planId = workout.plan?.id ?? (workout.completed ? null : workout.id);
   const date = workout.date;
@@ -291,17 +294,19 @@ function ExerciseList({ workout }) {
         )}
       </div>
       {gym && (
-        <GymMode title={displayName(workout)} date={workout.date} exercises={withIds} logs={saved?.exercises || {}} onSave={save} onClose={() => setGym(false)} />
+        <GymMode title={displayName(workout)} date={workout.date} exercises={withIds} coach={coach} logs={saved?.exercises || {}} onSave={save} onClose={() => setGym(false)} />
       )}
       {exercises.map((exercise, idx) => {
         const id = `${idx}`;
         return (
-          <ExerciseDetail
-            key={`${planId}-${idx}-${saved ? "loaded" : "new"}`}
-            exercise={{ ...exercise, id }}
-            initialLog={saved?.exercises?.[id]}
-            onSave={save}
-          />
+          <Fragment key={`${planId}-${idx}-${saved ? "loaded" : "new"}`}>
+            <CoachSays text={movementNotes(coach, exercise.name).map((n) => n.text).join(" ")} size={28} />
+            <ExerciseDetail
+              exercise={{ ...exercise, id }}
+              initialLog={saved?.exercises?.[id]}
+              onSave={save}
+            />
+          </Fragment>
         );
       })}
     </div>
@@ -403,6 +408,8 @@ function WorkoutDetailView({ workout, ftp }) {
           <span className="status-badge planned">Planned</span>
         )}
       </div>
+
+      <CoachSays text={coachScript(workout)?.opening} />
 
       <div className="workout-summary">
         <div className="summary-item">

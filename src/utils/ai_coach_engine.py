@@ -46,7 +46,7 @@ from src.config import get_db_path
 import json
 import time
 import random
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from pathlib import Path
 from datetime import datetime
 from dataclasses import dataclass, asdict
@@ -950,7 +950,8 @@ Return ONLY this JSON structure:
             return result
     
     def save_plan_to_database(self, workout_plan: Dict, start_date: str, 
-                              output_dir: Optional[str] = None) -> Tuple[bool, str, List[str]]:
+                              output_dir: Optional[str] = None,
+                              before_zwift: Optional[Callable[[str], None]] = None) -> Tuple[bool, str, List[str]]:
         """
         Save AI-generated workout plan to database and generate Zwift files.
         
@@ -1220,13 +1221,17 @@ Return ONLY this JSON structure:
                         targetRPE_max=rpe_max,
                         intervals=json.dumps(intervals) if intervals else "[]",
                         sections=json.dumps(sections) if sections else "[]",
-                        notes=workout_notes
+                        notes=workout_notes,
+                        why=str(workout.get('why') or '') or None
                     )
                     
                     if not success:
                         return False, f"Failed to create workout '{workout_name}' for day {day_num}", []
             
             print("✅ Workout plan saved to database!")
+
+            if before_zwift:
+                before_zwift(start_date)
             
             # Generate Zwift files for cycling workouts
             zwift_files = []
