@@ -107,6 +107,44 @@ class FakeClient:
         return Stream()
 
 
+def test_the_model_chosen_for_the_session_writes_the_messages(monkeypatch):
+    from google import genai
+    from src.storage import coach_turns
+    from src.utils.ai_chat_session import AIChatSession
+
+    db = WorkoutDatabase()
+    _seed_week(db, "2032-03-01", [("2032-03-02", "mobility", "Flow")])
+    # The recap week's plan was generated with Gemini, even though Claude is selected now.
+    for turn, kind, model in (("plan-gen", "generate", "gemini-flash-latest"), ("later", "message", "claude-opus-5")):
+        coach_turns.start(turn, "2032-02-23", kind, None, model, db.db_path)
+        coach_turns.finish(turn, "completed", db_path=db.db_path)
+
+    models_used = []
+
+    class Gemini:
+        def __init__(self, **kwargs):
+            self.models = SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, model, contents, config):
+            models_used.append(model)
+            reply = {"lessons": []} if "plan this week's teaching" in contents else {"opening": "Hi.", "movements": []}
+            usage = SimpleNamespace(prompt_token_count=100, cached_content_token_count=0,
+                                    candidates_token_count=20, thoughts_token_count=5)
+            return SimpleNamespace(text=json.dumps(reply), usage_metadata=usage, model_version="gemini-3.8-flash")
+
+    monkeypatch.setattr(genai, "Client", Gemini)
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    session = AIChatSession("2032-02-23")
+    session._db, session._coach = db, SimpleNamespace(model=AIModel.CLAUDE_OPUS, api_calls=[])
+    session.briefing = lambda: "BRIEFING"
+
+    session._write_coach_scripts("2032-03-01")
+
+    assert set(models_used) == {"gemini-flash-latest"}
+    assert [c["output_tokens"] for c in session._coach.api_calls] == [25, 25]
+    assert all(c["cost"] > 0 for c in session._coach.api_calls)
+
+
 def test_a_week_is_written_from_one_context_and_lessons_are_remembered(monkeypatch):
     import anthropic
     db = WorkoutDatabase()

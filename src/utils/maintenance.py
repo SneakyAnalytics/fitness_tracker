@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import date
+from typing import Optional
 
 from src.storage.database import WorkoutDatabase
 from src.storage.workout_matching import link_fit_files
@@ -34,11 +35,13 @@ def main() -> None:
     script = sub.add_parser("coach-messages", help="write the coach's in-workout messages for a saved week")
     script.add_argument("--week", required=True, help="any date in the plan week")
     script.add_argument("--from", dest="from_date", default=date.today().isoformat())
+    script.add_argument("--model", choices=["CLAUDE_OPUS", "CLAUDE_SONNET", "CLAUDE_HAIKU", "GEMINI_FREE"],
+                        help="default: the model chosen for that week's coaching session")
     args = parser.parse_args()
 
     db = WorkoutDatabase()  # applies pending schema migrations
     if args.cmd == "coach-messages":
-        write_coach_messages(db, args.week, args.from_date)
+        write_coach_messages(db, args.week, args.from_date, args.model)
     elif args.cmd == "link-fits":
         print(f"Linked {link_fit_files(db.db_path, args.start, args.end)} workouts to FIT files")
     elif args.cmd == "repair-fit-links":
@@ -68,22 +71,27 @@ def main() -> None:
         drop_orphan_tables(db.db_path, confirm=args.yes)
 
 
-def write_coach_messages(db: WorkoutDatabase, week_start: str, from_date: str) -> None:
+def write_coach_messages(db: WorkoutDatabase, week_start: str, from_date: str,
+                         model_name: Optional[str] = None) -> None:
     """(Re)write the coach's in-workout messages for a saved week and rebuild its Zwift files."""
     import uuid
     from datetime import datetime, timedelta
 
     from src.storage import coach_turns
     from src.utils.ai_chat_session import AIChatSession
+    from src.utils.ai_coach_config import AIModel
     from src.utils.coach_script import DEFAULT_MODEL, week_start_of, write_week
     from src.utils.refresh_daily_zwift_news import refresh_zwift_files
 
     week_start = week_start_of(week_start)
     recap = (datetime.strptime(week_start, "%Y-%m-%d") - timedelta(days=7)).strftime("%Y-%m-%d")
+    chosen = coach_turns.planning_model(recap, db.db_path)
+    model = AIModel[model_name] if model_name else AIModel(chosen) if chosen else DEFAULT_MODEL
+    print(f"Writing with {model.value}" + ("" if model_name or chosen else " (no model recorded for that session)"))
     briefing = AIChatSession.load_or_create(recap, db, None).briefing()
-    calls = write_week(week_start, db.db_path, briefing, DEFAULT_MODEL, from_date=from_date)
+    calls = write_week(week_start, db.db_path, briefing, model, from_date=from_date)
     turn = str(uuid.uuid4())
-    coach_turns.start(turn, recap, "script", None, DEFAULT_MODEL.value, db.db_path)
+    coach_turns.start(turn, recap, "script", None, model.value, db.db_path)
     coach_turns.finish(turn, "completed", calls=calls, db_path=db.db_path)
     print(f"{len(calls)} model calls, about ${sum(c['cost'] or 0 for c in calls):.2f}")
     for offset in range(7):

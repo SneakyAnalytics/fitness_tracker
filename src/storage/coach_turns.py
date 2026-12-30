@@ -68,6 +68,16 @@ def pending(week_start: str, db_path: Optional[str] = None) -> Optional[Dict[str
     return dict(row) if row and row["status"] != "completed" else None
 
 
+def planning_model(week_start: str, db_path: Optional[str] = None) -> Optional[str]:
+    """The model chosen for that week's coaching session: the one that generated the plan if recorded."""
+    with _conn(db_path) as conn:
+        row = conn.execute(
+            "SELECT model FROM coach_turns WHERE week_start = ? AND status = 'completed'"
+            " AND kind IN ('generate', 'edit', 'message', 'begin')"
+            " ORDER BY kind = 'generate' DESC, created_at DESC, rowid DESC LIMIT 1", (week_start,)).fetchone()
+    return row["model"] if row else None
+
+
 def usage_totals(week_start: str, db_path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     """Spend for one week's coaching and for the current calendar month."""
     month = _now()[:7]

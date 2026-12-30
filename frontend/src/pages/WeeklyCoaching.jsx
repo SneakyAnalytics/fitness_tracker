@@ -27,6 +27,26 @@ const MODELS = [
   { id: "GEMINI_FREE", label: "Gemini Flash" },
 ];
 
+// The chosen model also writes the workout messages, so keep it across reloads.
+const MODEL_KEY = "coach-model";
+
+function savedModel() {
+  try {
+    const id = localStorage.getItem(MODEL_KEY);
+    return MODELS.some((m) => m.id === id) ? id : "CLAUDE_OPUS";
+  } catch {
+    return "CLAUDE_OPUS";
+  }
+}
+
+function rememberModel(id) {
+  try {
+    localStorage.setItem(MODEL_KEY, id);
+  } catch {
+    /* private mode: the choice just won't persist */
+  }
+}
+
 function lastCompletedWeek() {
   // On Sunday you recap the week ending today; otherwise last full week.
   const today = new Date();
@@ -69,7 +89,7 @@ function PlanPreview({ plan }) {
 function WeeklyCoaching() {
   const [weekStart, setWeekStart] = useWeekParam(lastCompletedWeek());
   const [urlParams] = useSearchParams();
-  const [model, setModel] = useState("CLAUDE_OPUS");
+  const [model, setModel] = useState(savedModel);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState("");
   const [status, setStatus] = useState("");
@@ -248,7 +268,8 @@ function WeeklyCoaching() {
                   onClick={() => goToWeek(addWeeks(weekStart, 1))}>
             <ChevronRight size={18} />
           </button>
-          <select className="input" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy}>
+          <select className="input" value={model} disabled={busy}
+                  onChange={(e) => { setModel(e.target.value); rememberModel(e.target.value); }}>
             {MODELS.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}

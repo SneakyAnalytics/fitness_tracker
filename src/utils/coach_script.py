@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.utils.ai_coach_config import AICoachConfig, AIModel
+from src.utils.ai_coach_config import AICoachConfig, AIModel, gemini_cost
 
 DEFAULT_MODEL = AIModel.CLAUDE_OPUS
 # Zwift keeps a message on screen for about 10 seconds; leave a beat before the next one.
@@ -308,6 +308,14 @@ Return only JSON:
 
 
 def _ask(client, model: AIModel, system: str, task: str, calls: List[Dict[str, Any]]) -> Dict[str, Any]:
+    if model.is_gemini:
+        text = _ask_gemini(client, model, system, task, calls)
+    else:
+        text = _ask_claude(client, model, system, task, calls)
+    return json.JSONDecoder().raw_decode(text[text.find("{"):])[0]
+
+
+def _ask_claude(client, model: AIModel, system: str, task: str, calls: List[Dict[str, Any]]) -> str:
     from src.utils.coaching_turns import anthropic_call
 
     params: Dict[str, Any] = {
@@ -321,8 +329,30 @@ def _ask(client, model: AIModel, system: str, task: str, calls: List[Dict[str, A
     with client.messages.stream(**params) as stream:
         final = stream.get_final_message()
     calls.append(anthropic_call(model, final.usage))
-    text = "".join(b.text for b in final.content if b.type == "text")
-    return json.JSONDecoder().raw_decode(text[text.find("{"):])[0]
+    return "".join(b.text for b in final.content if b.type == "text")
+
+
+def _ask_gemini(client, model: AIModel, system: str, task: str, calls: List[Dict[str, Any]]) -> str:
+    response = client.models.generate_content(
+        model=model.value, contents=task,
+        config={"system_instruction": system, "max_output_tokens": 32000, "response_mime_type": "application/json"})
+    usage = response.usage_metadata
+    prompt, cached = usage.prompt_token_count or 0, usage.cached_content_token_count or 0
+    output = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+    calls.append({"input_tokens": prompt, "output_tokens": output,
+                  "cost": gemini_cost(response.model_version, prompt - cached, output, cached)})
+    return response.text or ""
+
+
+def _client(model: AIModel):
+    """The provider client for a model, or None without its key."""
+    config = AICoachConfig()
+    if model.is_gemini:
+        from google import genai
+        key = config.gemini_api_key
+        return genai.Client(api_key=key, http_options={"timeout": 300_000}) if key else None
+    from anthropic import Anthropic
+    return Anthropic(api_key=config.claude_api_key) if config.claude_api_key else None
 
 
 def _lesson_lines(lessons: List[Dict[str, Any]]) -> str:
@@ -357,26 +387,22 @@ def fallback_script(row: Dict[str, Any]) -> Dict[str, Any]:
 def write_week(week_start: str, db_path: str, briefing: str, model: AIModel = DEFAULT_MODEL,
                from_date: Optional[str] = None) -> List[Dict[str, Any]]:
     """Write and save the messages for a week's workouts. Returns the usage of each model call."""
-    from anthropic import Anthropic
     from src.storage.events import record_event
 
     workouts = week_workouts(week_start, db_path)
     targets = [w for w in workouts if w["date"] >= (from_date or week_start)]
     if not targets:
         return []
-    if not model.is_claude:
-        model = DEFAULT_MODEL
     calls: List[Dict[str, Any]] = []
     system = "\n\n".join([_VOICE, briefing, _plan_text(workouts),
                           _calendar_text(db_path, workouts, date.today().isoformat()),
                           _taught_text(db_path, targets)])
 
-    key = AICoachConfig().claude_api_key
-    client = Anthropic(api_key=key) if key else None
+    client = _client(model)  # held until every call returns
     lessons: Dict[int, List[Dict[str, Any]]] = {}
     try:
         if not client:
-            raise RuntimeError("CLAUDE_API_KEY is not configured")
+            raise RuntimeError(f"No API key for {model.value}")
         sessions = "; ".join(f"id {w['id']}: {_day_label(w['date'])} {w['name']} ({w['type']})" for w in targets)
         for item in _ask(client, model, system, _LESSON_TASK.format(sessions=sessions), calls)["lessons"]:
             lessons.setdefault(int(item["workout"]), []).append(item)
@@ -386,7 +412,7 @@ def write_week(week_start: str, db_path: str, briefing: str, model: AIModel = DE
     def one(row):
         try:
             if not client:
-                raise RuntimeError("CLAUDE_API_KEY is not configured")
+                raise RuntimeError(f"No API key for {model.value}")
             task = f"{_details(row, db_path)}\n\n{_task_for(row, lessons.get(row['id'], []))}"
             return row, _ask(client, model, system, task, calls), True
         except Exception as exc:  # a saved plan must never fail over commentary

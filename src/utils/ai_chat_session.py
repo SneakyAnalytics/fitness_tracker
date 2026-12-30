@@ -463,12 +463,16 @@ class AIChatSession:
     # ----------------------------------------------------- persistence helper
 
     def _write_coach_scripts(self, plan_start_date: str) -> None:
-        """The coach's in-workout messages for the new week, from the same context as the plan."""
+        """The coach's in-workout messages for the new week, from the same context and model as the plan."""
+        from src.storage.coach_turns import planning_model
         from src.storage.events import record_event
+        from src.utils.ai_coach_config import AIModel
         from src.utils.coach_script import write_week
 
         try:
-            calls = write_week(plan_start_date, self._db.db_path, self.briefing(), self._coach.model)
+            chosen = planning_model(self.week_start_date, self._db.db_path)
+            model = AIModel(chosen) if chosen else self._coach.model
+            calls = write_week(plan_start_date, self._db.db_path, self.briefing(), model)
             self._coach.api_calls.extend(calls)  # counted in this week's coaching cost
         except Exception as exc:  # never fail a saved plan over commentary
             record_event("warning", "coach_script", f"Couldn't write the coach's messages: {exc}")
