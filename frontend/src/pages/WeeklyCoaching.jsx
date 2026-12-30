@@ -7,10 +7,12 @@ import { coachAPI, streamSSE } from "../api/client";
 import { newTurnId, retryRequest, usageSummary } from "../lib/coachTurns";
 import Markdown from "../components/Markdown";
 import VoiceInput from "../components/VoiceInput";
+import { ListenButton, VoicePicker } from "../components/CoachSpeech";
+import { speak, stopSpeaking, unlockSpeech } from "../lib/speech";
 import { appendTranscript } from "../lib/recorder";
 import WeekReview from "../components/WeekReview";
 import { CoachAvatar, CoachBoard, CoachWave } from "../components/CoachLogo";
-import { peep, whistle } from "../lib/sounds";
+import { isMuted, peep, whistle } from "../lib/sounds";
 import { useWeekParam } from "../hooks/useWeekParam";
 import WeekStrip from "../components/WeekStrip";
 import { summarizeReview } from "../lib/weekSummary";
@@ -79,6 +81,7 @@ function WeeklyCoaching() {
   const [recording, setRecording] = useState(false);
   const [step, setStep] = useState(null); // "review" | "coach"; null = pick automatically
   const bottomRef = useRef(null);
+  const dictated = useRef(false); // the message being written came from the mic
   // Once last week's plan is saved there's nothing left to do there: open the current
   // week so its workouts can be matched as they come in. Only on first load.
   const autoPicked = useRef(urlParams.has("week")); // a week in the URL is an explicit choice
@@ -106,6 +109,7 @@ function WeeklyCoaching() {
   }, [session?.messages?.length, streaming]);
 
   useEffect(() => setStep(null), [weekStr]);
+  useEffect(() => () => stopSpeaking(), [weekStr]); // on leaving the page or changing week
 
   useEffect(() => {
     if (autoPicked.current || !session) return;
@@ -118,9 +122,10 @@ function WeeklyCoaching() {
     setWeekStart(w);
   };
 
-  const run = async (path, extra = {}, turnId = newTurnId()) => {
+  const run = async (path, extra = {}, turnId = newTurnId(), readAloud = false) => {
     const typed = extra.message || extra.feedback || "";
     let failed = "";
+    stopSpeaking();
     setBusy(true);
     setError("");
     setNotice("");
@@ -148,6 +153,11 @@ function WeeklyCoaching() {
         || saved?.messages?.some((m) => m.role === "user" && m.content === typed);
       if (failed && !(received && saved?.pending_turn?.status === "processing")) setError(failed);
       if (failed && typed && !received) setInput(typed); // never lose what was typed
+      // Read the saved reply, not the stream, and only when this turn finished.
+      const reply = saved?.messages?.[saved.messages.length - 1];
+      if (readAloud && !failed && !isMuted() && saved?.pending_turn?.id !== turnId && reply?.role === "assistant") {
+        speak(reply.content);
+      }
       setBusy(false);
       setStatus("");
       setStreaming("");
@@ -160,10 +170,14 @@ function WeeklyCoaching() {
     const message = input.trim();
     if (!message || busy || recording || pending?.status === "processing") return;
     setInput("");
+    // Asked by voice, answered by voice.
+    const readAloud = dictated.current && !isMuted();
+    dictated.current = false;
+    if (readAloud) unlockSpeech(); // iPhone needs this during the tap
     if (session?.phase === "REVIEWING" && session?.current_plan) {
-      run("/coach/session/edit", { feedback: message });
+      run("/coach/session/edit", { feedback: message }, newTurnId(), readAloud);
     } else {
-      run("/coach/session/message", { message });
+      run("/coach/session/message", { message }, newTurnId(), readAloud);
     }
   };
 
@@ -241,6 +255,7 @@ function WeeklyCoaching() {
               </option>
             ))}
           </select>
+          <VoicePicker />
         </div>
       </div>
 
@@ -302,6 +317,7 @@ function WeeklyCoaching() {
               <CoachAvatar />
               <div className="chat-msg assistant">
                 <Markdown>{m.content}</Markdown>
+                <ListenButton text={m.content} />
               </div>
             </div>
           ) : (
@@ -353,7 +369,10 @@ function WeeklyCoaching() {
             className="input"
             rows={2}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              if (!e.target.value) dictated.current = false;
+            }}
             placeholder={phase === "REVIEWING" ? "Ask for changes to specific days…" : "Reply to your coach…"}
             disabled={working}
             onKeyDown={(e) => {
@@ -365,6 +384,7 @@ function WeeklyCoaching() {
             disabled={working}
             onActiveChange={setRecording}
             onText={(text) => {
+              dictated.current = true;
               setInput((current) => appendTranscript(current, text));
               queryClient.invalidateQueries({ queryKey: key }); // show the updated cost
             }}

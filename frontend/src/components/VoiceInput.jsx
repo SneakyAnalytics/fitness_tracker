@@ -3,6 +3,7 @@ import { Check, Mic, RotateCcw, X } from "lucide-react";
 import { coachAPI } from "../api/client";
 import { MAX_SECONDS, pickMimeType, recordingForm, recordingProblem } from "../lib/recorder";
 import { clock } from "../lib/gym";
+import { stopSpeaking } from "../lib/speech";
 import "./VoiceInput.css";
 
 /**
@@ -64,6 +65,7 @@ function VoiceInput({ weekStart, onText, onActiveChange, disabled }) {
   };
 
   const start = async () => {
+    stopSpeaking(); // the mic shouldn't hear the coach
     setError("");
     setUnsent(null);
     const problem = recordingProblem();

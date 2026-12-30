@@ -5,6 +5,7 @@ import { CoachAdmin, CoachBadge, CoachBoard, CoachCalendar, CoachDashboard } fro
 import UserProfile from "./UserProfile";
 import { applyTheme } from "../lib/theme";
 import { isMuted, setMuted } from "../lib/sounds";
+import { stopSpeaking } from "../lib/speech";
 import "./AppLayout.css";
 
 function AppLayout({ children }) {
@@ -32,6 +33,7 @@ function AppLayout({ children }) {
   const toggleMute = () => {
     setMuted(!muted);
     setMutedState(!muted);
+    if (!muted) stopSpeaking();
   };
 
   const isActive = (path) => location.pathname === path;

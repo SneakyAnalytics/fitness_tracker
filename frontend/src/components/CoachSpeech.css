@@ -1,0 +1,39 @@
+.listen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  opacity: 0.75;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.listen-btn:hover,
+.listen-btn:focus-visible {
+  opacity: 1;
+}
+
+.chat-msg .listen-btn,
+.ask-turn .listen-btn {
+  margin-top: 0.5rem;
+  white-space: nowrap;
+}
+
+.voice-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.voice-picker select {
+  max-width: 13rem;
+  min-width: 0;
+}

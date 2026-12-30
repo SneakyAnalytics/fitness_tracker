@@ -513,6 +513,11 @@ There must be one conversation, one phase state machine and one plan throughout.
 2. Add voice selection where sensible, mute/stop and fallback behavior.
 3. Validate on target desktop/mobile browsers.
 
+**Built (signed off 2026-12-29):** replies to a dictated message are read aloud automatically (unless the app is muted);
+other replies have a Listen button. A picker with preview offers the device's English voices. `frontend/src/lib/speech.js`
+rewrites training shorthand for speech ("5x4min @ 350W" is read "5 by 4 minutes at 350 watts"); extend it when something
+sounds wrong. Recording stops playback.
+
 **Exit:** optional spoken response with no new per-minute TTS provider dependency.
 
 ### Phase 3 — Gemini Live proof of concept
