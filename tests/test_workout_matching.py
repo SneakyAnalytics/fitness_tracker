@@ -234,6 +234,7 @@ def test_week_review_suggests_plan_and_commutes(monkeypatch):
     to_work = add("Cycling", "Bike", 25, "2026-09-29T15:35:00")    # 8:35am PT
     from_work = add("Cycling", "Bike", 20, "2026-09-30T00:40:00")  # 5:40pm PT
     sauna = add("Sauna", "Other", 15)
+    ski = add("Skate Skiing", "XC-Ski", 76)
     conn.commit()
     conn.close()
 
@@ -243,6 +244,7 @@ def test_week_review_suggests_plan_and_commutes(monkeypatch):
     assert rows[to_work]["match"]["name"] == "Commute to work"
     assert rows[from_work]["match"]["name"] == "Commute from work"
     assert rows[sauna]["match"]["name"] == "Sauna"
+    assert rows[ski]["match"]["name"] == "XC ski"
 
     apply_match(to_work, label="Commute to work")
     assert queued == []  # short unplanned commute: no AI write-up
@@ -250,3 +252,12 @@ def test_week_review_suggests_plan_and_commutes(monkeypatch):
     assert queued == []  # no ride file in this test
     after = {r["id"]: r for r in review_week("2026-09-29")["workouts"]}
     assert after[to_work]["status"] == "confirmed" and after[to_work]["match"]["name"] == "Commute to work"
+
+
+def test_non_cycling_write_up_reports_only_what_the_file_recorded():
+    parsed = {"sport": "cross_country_skiing", "duration_hours": 1.5, "metrics": {"tss": 40},
+              "hr_metrics": {"average_hr": 139.2, "max_hr": 182}}
+    text = analyzer().analyze_workout_from_parsed_data(parsed)["ai_analysis"]
+    assert "Cross Country Skiing Workout Summary" in text
+    assert "Avg 139 bpm, Max 182 bpm" in text
+    assert "Distance" not in text

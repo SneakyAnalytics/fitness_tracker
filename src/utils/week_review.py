@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from src.config import get_db_path
 
-UNPLANNED_CATEGORIES = ["Commute to work", "Commute from work", "Sauna", "Walk / hike", "Other ride", "Other"]
+UNPLANNED_CATEGORIES = ["Commute to work", "Commute from work", "Sauna", "Walk / hike", "XC ski", "Other ride", "Other"]
 
 # Completed-workout type (TrainingPeaks) -> planned types it can fulfil.
 _SPORTS = {
@@ -75,6 +75,8 @@ def _unplanned_guess(workout: Dict[str, Any], same_day_commutes: List[Dict[str, 
     title = (workout["title"] or "").lower()
     if "sauna" in title:
         return "Sauna"
+    if wtype == "xc-ski":
+        return "XC ski"
     if wtype in ("walk",) or "hike" in title or "walk" in title:
         return "Walk / hike"
     if wtype == "bike" and not title.startswith("zwift") and workout["minutes"] and workout["minutes"] <= 75:

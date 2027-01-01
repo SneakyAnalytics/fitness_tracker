@@ -9,6 +9,7 @@ import artRun from "../assets/art-run.webp";
 import artStrength from "../assets/art-strength.webp";
 import artMobility from "../assets/art-mobility.webp";
 import artSauna from "../assets/art-sauna.webp";
+import artSki from "../assets/art-ski.webp";
 import artRest from "../assets/art-rest.webp";
 import typeThreshold from "../assets/type-threshold.webp";
 import typeSweetSpot from "../assets/type-sweet-spot.webp";
@@ -43,7 +44,7 @@ export const CoachWave = (props) => <Art src={wave} size={140} {...props} />;
 export const CoachError = (props) => <Art src={errorArt} size={96} {...props} />;
 
 const SESSION_ART = {
-  cycling: artCycling, run: artRun, strength: artStrength, mobility: artMobility, sauna: artSauna, rest: artRest,
+  cycling: artCycling, run: artRun, strength: artStrength, mobility: artMobility, sauna: artSauna, rest: artRest, ski: artSki,
   threshold: typeThreshold, sweet_spot: typeSweetSpot, over_under: typeOverUnder, vo2max: typeVo2, tempo: typeTempo, endurance: typeEndurance,
 };
 
@@ -70,6 +71,8 @@ export function sessionArtKey(type, name) {
   if (t.includes("run")) return "run";
   if (t.includes("strength") || t.includes("routine")) return "strength";
   if (t.includes("yoga") || t.includes("mobility")) return "mobility";
+  // TrainingPeaks says "XC-Ski"; planned skis are "other" with skiing in the name. Not "skills".
+  if (/\bski(ing)?\b/.test(`${t} ${n}`)) return "ski";
   if (/(yoga|mobility|stretch|hip |reset|flow)/.test(n)) return "mobility";
   return null;
 }

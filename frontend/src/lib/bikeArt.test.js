@@ -26,4 +26,11 @@ describe("bike session badges", () => {
     expect(sessionArtKey("strength", "Tempo core work")).toBe("strength");
     expect(sessionArtKey("other", "Sauna Recovery")).toBe("sauna");
   });
+
+  it("gives ski sessions the ski badge, whether done or planned", () => {
+    expect(sessionArtKey("XC-Ski", "Skate Skiing")).toBe("ski");
+    expect(sessionArtKey("other", "XC Skiing - Aerobic Endurance")).toBe("ski");
+    expect(sessionArtKey("bike", "Technical Gravel Skills Practice")).not.toBe("ski");
+    expect(sessionArtKey("strength", "Strength + Easy Spin (if no skiing)")).toBe("strength");
+  });
 });

@@ -248,25 +248,24 @@ class FitFileAnalyzer:
         if not is_cycling:
             print(f"ℹ️  Analyzing non-cycling workout (sport: {sport})")
             # Create basic analysis for non-cycling
+            name = sport.replace('_', ' ').title()
             duration_hours = parsed_data.get('duration_hours', 0)
-            distance = parsed_data.get('distance_km', 0)
-            heart_rate_data = parsed_data.get('heart_rate_data') or {}
-            avg_hr = heart_rate_data.get('average_hr', 0)
-            max_hr = heart_rate_data.get('max_hr', 0)
-            
-            ai_analysis = f"""### {sport.title()} Workout Summary
-
-**Duration:** {duration_hours:.2f} hours ({duration_hours * 60:.0f} minutes)
-**Distance:** {distance:.2f} km
-**Heart Rate:** Avg {avg_hr:.0f} bpm, Max {max_hr:.0f} bpm
-
-This {sport} workout has been logged. Detailed AI analysis is currently only available for cycling workouts.
-"""
+            distance = parsed_data.get('distance_km') or 0
+            hr = parsed_data.get('hr_metrics') or {}
+            lines = [f"### {name} Workout Summary", "",
+                     f"**Duration:** {duration_hours:.2f} hours ({duration_hours * 60:.0f} minutes)"]
+            # Only what the file recorded: a zero would read as a measurement
+            if distance:
+                lines.append(f"**Distance:** {distance:.2f} km")
+            if hr.get('average_hr'):
+                lines.append(f"**Heart Rate:** Avg {hr['average_hr']:.0f} bpm, Max {hr.get('max_hr') or 0:.0f} bpm")
+            lines += ["", f"This {name.lower()} workout has been logged. "
+                          "Detailed AI analysis is currently only available for cycling workouts."]
             
             return {
                 'parsed_data': parsed_data,
                 'peak_efforts': {},
-                'ai_analysis': ai_analysis,
+                'ai_analysis': "\n".join(lines) + "\n",
                 'analyzed_at': datetime.now().isoformat()
             }
         
